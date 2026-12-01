@@ -2135,17 +2135,40 @@ def run_selftest(app, win, out_path):
     lay = QVBoxLayout(box)
     field = QLineEdit()
     lay.addWidget(field)
+    win._selftest_keep = (box, field)  # keep the test window alive until the end
     sample = "Hello, World! 123 @#$%"
+    to_file = bool(out_path) and out_path != "1"
+    finished = []
 
     def log(s):
         lines.append(s)
-        print("selftest:", s, flush=True)
+        if sys.stdout is not None:  # a windowed Windows app has no console
+            try:
+                print("selftest:", s, flush=True)
+            except Exception:
+                pass
+        if to_file:
+            try:
+                with open(out_path, "w", encoding="utf-8") as f:
+                    f.write("\n".join(lines) + "\n")
+            except OSError:
+                pass
 
     def finish():
-        if out_path and out_path != "1":
-            with open(out_path, "w", encoding="utf-8") as f:
-                f.write("\n".join(lines) + "\n")
-        app.quit()
+        if not finished:
+            finished.append(True)
+            app.quit()
+
+    def guarded(fn):
+        def run():
+            if finished:
+                return
+            try:
+                fn()
+            except Exception as exc:
+                log(f"error in {fn.__name__}: {type(exc).__name__}: {exc}")
+                finish()
+        return run
 
     def step_clipboard():
         log(f"window opened on {sys.platform}; keyboard access = {b.trusted(False)}")
@@ -2162,7 +2185,7 @@ def run_selftest(app, win, out_path):
         box.activateWindow()
         b.activate_self()
         field.setFocus()
-        QTimer.singleShot(1500, step_type)
+        QTimer.singleShot(1500, guarded(step_type))
 
     def step_type():
         try:
@@ -2174,32 +2197,35 @@ def run_selftest(app, win, out_path):
                 time.sleep(0.01)
         except Exception as exc:
             log(f"typing error: {exc}")
-        QTimer.singleShot(1000, step_check_type)
+        QTimer.singleShot(1000, guarded(step_check_type))
 
     def step_check_type():
         got = field.text()
         log("typing into a test box: " + ("OK" if got == sample else f"got {got!r}"))
         field.clear()
-        try:
-            b.set_clipboard("PASTE-OK")
-            QTimer.singleShot(400, step_paste)
-        except Exception as exc:
-            log(f"clipboard error: {exc}")
-            finish()
+        b.set_clipboard("PASTE-OK")
+        QTimer.singleShot(400, guarded(step_paste))
 
     def step_paste():
         try:
             b.paste()
         except Exception as exc:
             log(f"paste error: {exc}")
-        QTimer.singleShot(1000, step_check_paste)
+        QTimer.singleShot(1000, guarded(step_check_paste))
 
     def step_check_paste():
         got = field.text()
         log("paste into a test box: " + ("OK" if got == "PASTE-OK" else f"got {got!r}"))
+        log("self-test finished")
         finish()
 
-    QTimer.singleShot(1000, step_clipboard)
+    def timeout():
+        if not finished:
+            log("self-test timed out")
+            finish()
+
+    QTimer.singleShot(1000, guarded(step_clipboard))
+    QTimer.singleShot(60000, timeout)
 
 
 def main(backend=None):
