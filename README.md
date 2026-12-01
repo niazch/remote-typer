@@ -1,62 +1,87 @@
-# Remote Typer
+# Remote Typer — by Niaz
 
-A small Windows program that types text (for example SAS code) into another
-window, one key at a time, as if someone typed it on the keyboard. It is for
-remote desktops where paste is disabled and typing by hand is slow.
+Sends code (SAS, Python, …) into a remote desktop window where typing by hand
+is slow. There are two programs:
 
-## Get the .exe
+| | Windows (`RemoteTyper.exe`) | Mac (`Remote Typer.app`, Apple silicon) |
+|---|---|---|
+| Source | `remote_typer.py` | `remote_typer_mac.py` |
+| Methods | Type key by key | **Paste in chunks** (default) or type key by key |
+| Load code | Paste, Open file… | Paste, file path, Browse…, drag and drop |
+| Build | *Build Windows exe* workflow | *Build Mac app* workflow |
 
-**Option A – download it from GitHub (no Python needed)**
-Open the **Actions** tab of this repository, click the latest successful
-*Build Windows exe* run, and download **RemoteTyper-windows** under *Artifacts*.
-It is a .zip that contains `RemoteTyper.exe`. To build again, click
-*Run workflow* on the *Build Windows exe* page.
+## Get the programs
 
-**Option B – build it on a Windows PC with Python**
-1. Install Python for Windows from python.org (tick "Add python.exe to PATH").
-2. Put `remote_typer.py` and `build_exe.bat` in one folder and double-click `build_exe.bat`.
-3. The program is `dist\RemoteTyper.exe`. Copy that one file to the user's PC. Python is not needed there.
+Open the **Actions** tab, click the latest successful run of
+*Build Windows exe* or *Build Mac app*, and download the file under *Artifacts*
+(a .zip). To build again, click *Run workflow* on that workflow's page.
 
-## Use
+## Mac app
 
-1. Paste the code into the box, or click **Open file…** (.sas, .txt and others).
-   To type only part of it, select that part first.
+### First start (one time)
+1. Unzip `RemoteTyper-mac.zip` and move **Remote Typer** to *Applications*.
+2. Open it. macOS blocks it because it is not signed by a paid Apple developer
+   account. Open **System Settings › Privacy & Security**, scroll down and click
+   **Open Anyway**.
+3. Allow keyboard control: click **Open Settings** in the orange banner and turn on
+   **Remote Typer** under *Accessibility*. Quit and reopen the app.
+   After installing a new build, you may need to switch this off and on again.
+
+### Use
+1. Load the code: drag a file onto the window, type or paste its path and press
+   **Load**, click **Browse…**, or paste the code into the box. Select some lines
+   to send only those. If the loaded file changes on disk, **Start** uses the
+   newest version (unless you edited the code in the box).
+2. Choose the method:
+   - **Paste in chunks** copies *N* lines at a time to the clipboard and presses ⌘V.
+     Same as the old AppleScript: 20 lines, 0.5 s wait after copying, 0.8 s between
+     chunks, Return (CR) line breaks. Your clipboard is put back afterwards.
+   - **Type key by key** presses one key per character. Use it where paste is blocked.
+3. Press **Start**, then click inside the remote window during the countdown.
+4. With *Press Shift+Enter at the end* ticked, it runs the Jupyter cell when finished.
+
+## Windows program
+
+1. Paste the code into the box, or click **Open file…**. To type only part of it,
+   select that part first.
 2. Set **Start after (seconds)**, then click **Start typing**.
-3. During the countdown, click inside the remote window, at the place where the code should go.
+3. During the countdown, click inside the remote window where the code should go.
 4. Wait. Don't touch the keyboard or mouse while it types.
 
-**Stop:** press **Esc**, or move the mouse to the top-left corner of the screen.
-Typing also **pauses** if another window becomes active, or if Ctrl, Alt, Shift or
-the Windows key is held down. Click **Resume** to continue from the exact
-character where it stopped. Click **Start over** to start again from the beginning.
+To build it yourself on a Windows PC with Python: put `remote_typer.py` and
+`build_exe.bat` in one folder and double-click `build_exe.bat`. The program is
+`dist\RemoteTyper.exe`.
 
-## Settings
+## Stopping (both programs)
+
+Press **Esc**, or move the pointer to the **top-left corner** of the screen.
+It also **pauses** if another window or app becomes active, or if
+Ctrl/Alt/Shift/Cmd/Option is held down. **Resume** continues from where it
+stopped; **Start over** starts from the beginning.
+
+## Settings (typing)
 
 | Setting | What it does |
 |---|---|
-| Delay between keys | Lower is faster. If characters go missing in the remote session, increase it (try 30–50 ms). |
-| Key hold time | How long each key stays pressed. Raise it to 10–20 ms if some keys are dropped. |
+| Delay between keys | Lower is faster. If characters go missing, increase it (try 30–50 ms). |
+| Key hold time | How long each key stays pressed. Raise it to 10–20 ms if keys are dropped. |
 | Extra delay after Enter | Gives the remote editor time to process new lines. |
-| Scan codes / Unicode | **Scan codes** acts like a real keyboard and works best through Remote Desktop, Citrix and VMware Horizon. Try **Unicode** only if scan codes give wrong characters. |
 | Convert tabs to spaces | Tabs can trigger auto-complete or indentation in editors. |
-| Replace curly quotes and dashes | Fixes “smart” quotes copied from Word or email, which break SAS code. |
-| Remove leading indentation | Use this if the remote editor indents new lines automatically and the code ends up indented twice. |
-
-Settings are saved in `%APPDATA%\RemoteTyper\settings.json`.
+| Replace curly quotes and dashes | Fixes “smart” quotes copied from Word or email, which break code. |
+| Remove leading indentation | Use this if the remote editor indents new lines itself. |
 
 ## Tips and known limits
 
-- **Test first** in Notepad on the remote machine with a short piece of code.
-- **Editor auto-features.** Auto-complete, auto-closing of brackets and quotes,
-  and auto-indent in the remote editor can change the typed code (for example,
-  an auto-complete pop-up can accept a suggestion when Enter is typed). Turn them
-  off in the editor's settings while you use this tool, if the editor allows it.
-- **Keyboard layout.** In Scan-code mode the local and remote keyboard layouts
-  should be the same (for example both "US"). Otherwise symbols such as `"`, `@`, `\` may come out wrong.
-- **Caps Lock** must be off; the program checks this before it starts.
+- **Test first** in a plain text editor on the remote machine with a short piece of code.
+- **Editor auto-features.** Auto-complete, auto-closing brackets/quotes and
+  auto-indent in the remote editor can change typed code. Turn them off while
+  typing, if the editor allows it. (Pasting is not affected.)
+- **Keyboard layout.** When typing, the local and remote keyboard layouts should
+  match (for example both "US"). Otherwise symbols such as `"`, `@`, `\` may come out wrong.
+- **Caps Lock** must be off for typing; both programs check this.
 - **Special characters** (é, °, µ …) may not type through some remote clients.
-  The program warns you before it starts if the text has any.
-- **Administrator windows.** Windows does not let a normal program type into a
-  program that runs as administrator. In that case run RemoteTyper.exe as administrator too.
-- **Antivirus / IT policy.** Unsigned .exe files built with PyInstaller are
-  sometimes flagged by antivirus software or blocked by IT. If that happens, ask IT to approve it.
+  Both programs warn you before typing if the text has any.
+- **Windows: administrator windows.** Windows does not let a normal program type
+  into a program that runs as administrator. Run RemoteTyper.exe as administrator too.
+- **Antivirus / IT policy.** Unsigned programs are sometimes flagged or blocked.
+  If that happens, ask IT to approve them.
