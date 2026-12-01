@@ -1,0 +1,51 @@
+name: Update screenshots
+
+# Run by hand from the Actions tab. Takes a screenshot of the app on Windows and
+# on Mac and saves them in docs/ for the README.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  shoot:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+          - os: macos-latest
+            name: mac
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Qt
+        run: python -m pip install --upgrade PySide6-Essentials
+      - name: Take screenshot
+        run: python make_screenshots.py "docs/screenshot-${{ matrix.name }}.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-${{ matrix.name }}
+          path: docs/screenshot-${{ matrix.name }}.png
+
+  commit:
+    needs: shoot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: docs
+          merge-multiple: true
+      - name: Save screenshots in the repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshot-*.png
+          git diff --cached --quiet && { echo "No changes"; exit 0; }
+          git commit -m "Update app screenshots"
+          git push
