@@ -69,7 +69,12 @@ def main(out_path):
 
     def shoot():
         os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-        ok = win.grab().save(out_path)
+        # Render the window's content at full size, whatever the screen size.
+        content = win.content
+        content.setMinimumSize(1020, 840)
+        content.resize(1020, 840)
+        content.layout().activate()
+        ok = content.grab().save(out_path)
         print("saved" if ok else "FAILED to save", out_path)
         app.exit(0 if ok else 1)
 
