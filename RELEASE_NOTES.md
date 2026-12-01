@@ -15,6 +15,12 @@ The program is not signed with a paid certificate, so Windows warns about it the
    *Accessibility*, then quit and reopen the app. After installing a new version you may
    need to switch this setting off and on again.
 
+## What's new in 2.1.1
+
+- The window fits smaller screens (for example 1366×768 laptops): it opens at a size that
+  fits and scrolls when needed, instead of squeezing the controls.
+- Released under the MIT License.
+
 ## What's in 2.1
 
 - One app for Windows and Mac, with the same window and settings.
