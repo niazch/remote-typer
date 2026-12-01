@@ -22,7 +22,7 @@ def winversion(ver):
       StringStruct('FileDescription', 'Remote Typer'),
       StringStruct('FileVersion', '{dotted}'),
       StringStruct('InternalName', 'RemoteTyper'),
-      StringStruct('LegalCopyright', 'Copyright (C) {YEAR} {CREATOR}. All rights reserved.'),
+      StringStruct('LegalCopyright', 'Copyright (C) {YEAR} {CREATOR}. MIT License.'),
       StringStruct('OriginalFilename', 'RemoteTyper.exe'),
       StringStruct('ProductName', 'Remote Typer'),
       StringStruct('ProductVersion', '{dotted}')])]),
