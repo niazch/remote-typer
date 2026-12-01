@@ -1,9 +1,12 @@
 @echo off
-REM Builds RemoteTyper.exe (single file, no console window) with PyInstaller.
-REM Needs Python 3.9+ for Windows from python.org (tkinter is included).
+REM Builds RemoteTyper.exe on a Windows PC (the GitHub release workflow does the same).
+REM Needs Python 3.10+ for Windows from python.org.
 cd /d "%~dp0"
-py -m pip install --upgrade pyinstaller || goto :error
-py -m PyInstaller --onefile --windowed --name RemoteTyper remote_typer.py || goto :error
+py -m pip install --upgrade pyinstaller PySide6-Essentials pillow || goto :error
+py make_icon.py || goto :error
+for /f %%v in (VERSION) do set VER=%%v
+py release_tools.py winversion %VER% || goto :error
+py -m PyInstaller --onefile --windowed --noconfirm --name RemoteTyper --icon icon.png --version-file windows_version_info.txt remote_typer_app.py || goto :error
 echo.
 echo Done: %~dp0dist\RemoteTyper.exe
 pause
