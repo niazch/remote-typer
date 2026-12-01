@@ -4,6 +4,20 @@ Sends code (SAS, Python, …) into a remote desktop window (Citrix, VMware Horiz
 Microsoft Remote Desktop, a browser) when pasting is slow, unreliable or blocked,
 and typing by hand is not practical. One app for **Windows** and **Mac (Apple silicon)**.
 
+| Windows | Mac |
+|---|---|
+| ![Remote Typer on Windows](docs/screenshot-windows.png) | ![Remote Typer on Mac](docs/screenshot-mac.png) |
+
+## Intended use
+
+Remote Typer is an accessibility aid. It does only what a person could do at the keyboard:
+it types characters, or pastes text you could paste yourself, into the window you choose.
+It does not read anything from the remote computer, and it does not change or switch off
+any setting or security control there.
+
+Some organizations block pasting on purpose. Use Remote Typer only where your organization's
+rules allow it, and ask the system administrator if you are not sure.
+
 ## Download
 
 Open **Releases** (right side of the repository page) and download the latest version:
@@ -75,9 +89,11 @@ publishes the Release. It can also be started by hand from the Actions tab.
 | `remote_typer_app.py` | The app (Windows and Mac) |
 | `make_icon.py` | Draws the app icon |
 | `release_tools.py` | Writes the Windows file details (version, copyright) |
+| `make_screenshots.py`, `docs/` | Screenshots for this README (the *Update screenshots* workflow) |
 | `build_exe.bat` | Builds the Windows program on a local PC |
 | `VERSION`, `RELEASE_NOTES.md` | Version number and text of the release |
 | `.github/workflows/release.yml` | Builds and publishes the Release |
 
----
-© 2026 Niaz Chalabianloo. All rights reserved.
+## License
+
+Released under the [MIT License](LICENSE). © 2026 Niaz Chalabianloo.
