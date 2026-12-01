@@ -29,16 +29,16 @@ import ctypes
 from ctypes import wintypes
 
 from PySide6.QtCore import QObject, QSettings, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QPalette
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
     QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow,
-    QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox,
+    QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
     QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 APP_NAME = "Remote Typer"
-APP_VERSION = "2.1"
+APP_VERSION = "2.1.1"
 CREATOR = "Niaz Chalabianloo"
 COPYRIGHT_YEAR = "2026"
 ORG = "RemoteTyper"
@@ -993,7 +993,7 @@ def hint(text):
 
 STYLE = """
 QWidget { font-size: 13px; color: #1F2937; }
-#root { background: #F3F4FA; }
+#root, #scroll { background: #F3F4FA; border: none; }
 #card { background: #FFFFFF; border: 1px solid #E4E7F0; border-radius: 14px; }
 #title { font-size: 24px; font-weight: 700; color: #111827; }
 #subtitle, #hint { color: #6B7280; }
@@ -1002,7 +1002,8 @@ QWidget { font-size: 13px; color: #1F2937; }
 #logo { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #4F46E5, stop:1 #9333EA);
         color: white; border-radius: 14px; font-size: 24px; }
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
-    background: #F8F9FC; border: 1px solid #D8DCE8; border-radius: 8px; padding: 5px 8px; }
+    background: #F8F9FC; border: 1px solid #D8DCE8; border-radius: 8px; padding: 5px 8px;
+    min-height: 20px; }
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {
     border: 1px solid #6366F1; background: #FFFFFF; }
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled { color: #A3A8B8; }
@@ -1115,8 +1116,13 @@ class MainWindow(QMainWindow):
         self._hotkey_on = False
 
         self.setWindowTitle(APP_NAME)
-        self.resize(1020, 840)
-        self.setMinimumSize(860, 700)
+        self.setMinimumSize(720, 480)
+        screen = QGuiApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen else None
+        if avail is not None:
+            self.resize(min(1020, avail.width() - 40), min(840, avail.height() - 40))
+        else:
+            self.resize(1020, 840)
         self.setAcceptDrops(True)
         self._build()
         self._load_settings()
@@ -1134,7 +1140,13 @@ class MainWindow(QMainWindow):
     def _build(self):
         root = QWidget()
         root.setObjectName("root")
-        self.setCentralWidget(root)
+        scroll = QScrollArea()
+        scroll.setObjectName("scroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(root)
+        self.setCentralWidget(scroll)
+        self.content = root  # scrolls on small screens instead of squeezing
         outer = QVBoxLayout(root)
         outer.setContentsMargins(22, 18, 22, 14)
         outer.setSpacing(14)
@@ -1217,7 +1229,7 @@ class MainWindow(QMainWindow):
             prow.addWidget(btn)
         sl.addLayout(prow)
         self.editor = CodeEditor()
-        self.editor.setMinimumHeight(200)
+        self.editor.setMinimumHeight(170)
         self.editor.fileDropped.connect(self.load_file)
         self.editor.textChanged.connect(self.on_text_changed)
         sl.addWidget(self.editor, 1)
@@ -1610,7 +1622,8 @@ class MainWindow(QMainWindow):
             f"<h3>{APP_NAME} {APP_VERSION}</h3>"
             "<p>Sends code to a remote desktop by pasting it in chunks or typing it key by key, "
             "for remote sessions where pasting is slow, unreliable or blocked.</p>"
-            f"<p>Developed by {CREATOR}.<br>© {COPYRIGHT_YEAR} {CREATOR}. All rights reserved.</p>")
+            f"<p>Developed by {CREATOR}.<br>© {COPYRIGHT_YEAR} {CREATOR}. "
+            "Released under the MIT License.</p>")
 
     # ---- presets ------------------------------------------------------------
     def apply_preset(self, idx):
