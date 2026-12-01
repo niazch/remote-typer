@@ -1,0 +1,105 @@
+name: Build and release
+
+# Runs when the VERSION file changes on main (or by hand from the Actions tab).
+# Builds the Windows .exe and the Mac app, checks that both start, and publishes
+# them as a GitHub Release named after VERSION.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["VERSION"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install tools
+        run: python -m pip install --upgrade pyinstaller PySide6-Essentials pillow
+      - name: Build
+        shell: bash
+        run: |
+          VER=$(cat VERSION)
+          python make_icon.py
+          python release_tools.py winversion "$VER"
+          python -m PyInstaller --onefile --windowed --noconfirm --name RemoteTyper \
+            --icon icon.png --version-file windows_version_info.txt remote_typer_app.py
+          mv dist/RemoteTyper.exe "dist/RemoteTyper-$VER-windows.exe"
+      - name: Check that the app starts
+        shell: pwsh
+        run: |
+          $ver = (Get-Content VERSION).Trim()
+          $env:REMOTE_TYPER_SELFTEST = "$PWD\selftest.txt"
+          $p = Start-Process "dist\RemoteTyper-$ver-windows.exe" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "The app did not finish its self-test" }
+          Get-Content selftest.txt
+          if (-not (Select-String -Path selftest.txt -Pattern "window opened" -Quiet)) { throw "Self-test failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/RemoteTyper-*-windows.exe
+
+  mac:
+    runs-on: macos-latest   # Apple silicon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install tools
+        run: |
+          python -m pip install --upgrade pyinstaller PySide6-Essentials pillow \
+            pyobjc-framework-Quartz pyobjc-framework-Cocoa pyobjc-framework-ApplicationServices
+      - name: Build
+        run: |
+          VER=$(cat VERSION)
+          python make_icon.py
+          python -m PyInstaller --windowed --noconfirm --name "Remote Typer" --icon icon.png \
+            --osx-bundle-identifier ca.niaz.remotetyper \
+            --hidden-import Quartz --hidden-import AppKit --hidden-import ApplicationServices \
+            remote_typer_app.py
+          PLIST="dist/Remote Typer.app/Contents/Info.plist"
+          plutil -replace CFBundleShortVersionString -string "$VER" "$PLIST"
+          plutil -replace CFBundleVersion -string "$VER" "$PLIST"
+          plutil -replace NSHumanReadableCopyright -string "Copyright © 2026 Niaz Chalabianloo. All rights reserved." "$PLIST"
+          codesign --force --deep --sign - "dist/Remote Typer.app"
+      - name: Check that the app starts
+        run: |
+          REMOTE_TYPER_SELFTEST="$PWD/selftest.txt" "dist/Remote Typer.app/Contents/MacOS/Remote Typer"
+          cat selftest.txt
+          grep -q "window opened" selftest.txt
+      - name: Zip app
+        run: ditto -c -k --keepParent "dist/Remote Typer.app" "RemoteTyper-$(cat VERSION)-mac.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: RemoteTyper-*-mac.zip
+
+  release:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(cat VERSION)
+          grep -q "APP_VERSION = \"$VER\"" remote_typer_app.py || { echo "VERSION and APP_VERSION differ"; exit 1; }
+          ls -l dist
+          if gh release view "v$VER" >/dev/null 2>&1; then
+            gh release upload "v$VER" dist/* --clobber
+          else
+            gh release create "v$VER" dist/* --title "Remote Typer $VER" \
+              --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA"
+          fi
