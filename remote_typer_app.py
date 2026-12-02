@@ -1449,7 +1449,6 @@ class ThemeManager(QObject):
 # ---------------------------------------------------------------------------
 
 class MainWindow(QMainWindow):
-    NARROW = 900  # below this width the Method and Options panels stack
 
     def __init__(self, backend, theme=None):
         super().__init__()
@@ -1483,14 +1482,9 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle(APP_NAME)
         self.setMinimumSize(640, 480)
-        screen = QGuiApplication.primaryScreen()
-        avail = screen.availableGeometry() if screen else None
-        if avail is not None:
-            self.resize(min(1020, avail.width() - 40), min(860, avail.height() - 40))
-        else:
-            self.resize(1020, 860)
         self.setAcceptDrops(True)
         self._build()
+        self.resize(self.default_size())
         self._load_settings()
         self.refresh_access()
         self.access_timer = QTimer(self)
@@ -1547,8 +1541,8 @@ class MainWindow(QMainWindow):
         scroll.setObjectName("scroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setWidget(root)
+        self.scroll = scroll
         wl.addWidget(scroll, 1)
         self.content = root  # scrolls on small screens instead of squeezing
         outer = QVBoxLayout(root)
@@ -1577,11 +1571,14 @@ class MainWindow(QMainWindow):
 
         self.settings_row = QBoxLayout(QBoxLayout.LeftToRight)
         self.settings_row.setSpacing(12)
-        self.settings_row.addWidget(self._build_method_card(), 3)
-        self.settings_row.addWidget(self._build_options_card(), 2)
+        self.method_card = self._build_method_card()
+        self.options_card = self._build_options_card()
+        self.settings_row.addWidget(self.method_card, 3)
+        self.settings_row.addWidget(self.options_card, 2)
         outer.addLayout(self.settings_row)
 
-        wl.addWidget(self._build_action_bar())
+        self.action_bar = self._build_action_bar()
+        wl.addWidget(self.action_bar)
 
         speed_widgets = (self.chunk_lines, self.clip_wait, self.chunk_pause, self.char_delay,
                          self.hold, self.newline_extra)
@@ -1984,11 +1981,32 @@ class MainWindow(QMainWindow):
         lay.addLayout(foot)
         return bar
 
+    def side_by_side_width(self):
+        """Window width needed to show the Method and Options panels next to each other."""
+        m = self.content.layout().contentsMargins()
+        return (self.method_card.minimumSizeHint().width() + self.options_card.minimumSizeHint().width()
+                + self.settings_row.spacing() + m.left() + m.right()
+                + self.scroll.verticalScrollBar().sizeHint().width())
+
+    def default_size(self, fit_screen=True):
+        """Opens wide enough for side-by-side panels when the screen allows it."""
+        width = max(1020, self.side_by_side_width())
+        lay = self.content.layout()
+        needed = (lay.heightForWidth(width) if lay.hasHeightForWidth() else lay.minimumSize().height())
+        height = max(860, needed + self.action_bar.sizeHint().height() + 4)
+        screen = QGuiApplication.primaryScreen() if fit_screen else None
+        if screen is not None:
+            avail = screen.availableGeometry()
+            width, height = min(width, avail.width() - 40), min(height, avail.height() - 40)
+        return QSize(width, height)
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if not hasattr(self, "settings_row"):
             return
-        narrow = self.width() < self.NARROW
+        # The panels stack when they would not fit next to each other (this depends on the
+        # system font size), so nothing is ever cut off.
+        narrow = self.width() < self.side_by_side_width()
         want = QBoxLayout.TopToBottom if narrow else QBoxLayout.LeftToRight
         if self.settings_row.direction() != want:
             self.settings_row.setDirection(want)
