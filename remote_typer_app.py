@@ -28,17 +28,21 @@ import time
 import ctypes
 from ctypes import wintypes
 
-from PySide6.QtCore import QObject, QSettings, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication, QPalette
+from PySide6.QtCore import QByteArray, QObject, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QActionGroup, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication, QIcon,
+    QPainter, QPalette, QPixmap,
+)
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-    QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow,
-    QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
-    QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget,
+    QAbstractButton, QApplication, QBoxLayout, QButtonGroup, QCheckBox, QComboBox,
+    QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
+    QLineEdit, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
+    QScrollArea, QSpinBox, QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 APP_NAME = "Remote Typer"
-APP_VERSION = "2.1.1"
+APP_VERSION = "2.2"
 CREATOR = "Niaz Chalabianloo"
 COPYRIGHT_YEAR = "2026"
 ORG = "RemoteTyper"
@@ -891,7 +895,7 @@ def first_local_file(mime):
     return None
 
 
-def code_font():
+def code_font(point_size=None):
     families = set(QFontDatabase.families())
     for name in ("SF Mono", "Menlo", "Cascadia Mono", "Consolas", "DejaVu Sans Mono"):
         if name in families:
@@ -899,7 +903,7 @@ def code_font():
             break
     else:
         f = QFontDatabase.systemFont(QFontDatabase.FixedFont)
-    f.setPointSize(13 if IS_MAC else 10)
+    f.setPointSizeF(point_size or (13 if IS_MAC else 10))
     return f
 
 
@@ -911,13 +915,22 @@ class CodeEditor(QPlainTextEdit):
         self.setObjectName("editor")
         self.setAcceptDrops(True)
         self.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.setFont(code_font())
-        self.setTabStopDistance(self.fontMetrics().horizontalAdvance(" ") * 4)
+        self.set_code_font(code_font())
         self.setPlaceholderText(
             "Drop a code file here, paste your code, or type a file path above and press Load.")
-        pal = self.palette()
-        pal.setColor(QPalette.PlaceholderText, QColor("#7C8AA5"))
-        self.setPalette(pal)
+
+    def keyPressEvent(self, e):
+        # Tab types a tab character in the code; Ctrl+Tab moves on to the next control, so
+        # people who use only the keyboard are not trapped here (WCAG 2.1.2).
+        if e.key() in (Qt.Key_Tab, Qt.Key_Backtab) and e.modifiers() & Qt.ControlModifier:
+            forward = not (e.key() == Qt.Key_Backtab or e.modifiers() & Qt.ShiftModifier)
+            QWidget.focusNextPrevChild(self, forward)  # the text box itself refuses while editable
+            return
+        super().keyPressEvent(e)
+
+    def set_code_font(self, font):
+        self.setFont(font)
+        self.setTabStopDistance(self.fontMetrics().horizontalAdvance(" ") * 4)
 
     def _set_dragging(self, on):
         self.setProperty("dragging", on)
@@ -973,13 +986,13 @@ def card():
     f = QFrame()
     f.setObjectName("card")
     lay = QVBoxLayout(f)
-    lay.setContentsMargins(18, 16, 18, 16)
+    lay.setContentsMargins(16, 14, 16, 16)
     lay.setSpacing(10)
     return f, lay
 
 
 def section(text):
-    lab = QLabel(text.upper())
+    lab = QLabel(text)
     lab.setObjectName("section")
     return lab
 
@@ -991,102 +1004,444 @@ def hint(text):
     return lab
 
 
-STYLE = """
-QWidget { font-size: 13px; color: #1F2937; }
-#root, #scroll { background: #F3F4FA; border: none; }
-#card { background: #FFFFFF; border: 1px solid #E4E7F0; border-radius: 14px; }
-#title { font-size: 24px; font-weight: 700; color: #111827; }
-#subtitle, #hint { color: #6B7280; }
-#hint { font-size: 12px; }
-#section { font-size: 11px; font-weight: 700; color: #8A90A2; letter-spacing: 1px; }
-#logo { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #4F46E5, stop:1 #9333EA);
-        color: white; border-radius: 14px; font-size: 24px; }
-QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
-    background: #F8F9FC; border: 1px solid #D8DCE8; border-radius: 8px; padding: 5px 8px;
-    min-height: 20px; }
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {
-    border: 1px solid #6366F1; background: #FFFFFF; }
-QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled { color: #A3A8B8; }
-#editor { background: #0F172A; color: #E2E8F0; border: 2px solid #0F172A;
-          border-radius: 12px; padding: 10px; selection-background-color: #4F46E5; }
-#editor[dragging="true"] { border: 2px dashed #A5B4FC; background: #1E1B4B; }
-QPushButton, QToolButton { background: #EEF0F6; border: 1px solid #D8DCE8; border-radius: 8px;
-              padding: 6px 14px; font-weight: 600; }
-QToolButton { padding: 4px 12px; }
-QToolButton::menu-indicator { image: none; width: 0; }
-QPushButton:hover, QToolButton:hover { background: #E2E5F0; }
-QPushButton:disabled { color: #A3A8B8; background: #F3F4F8; }
-#flat { background: transparent; border: none; color: #6B7280; font-size: 16px; padding: 2px 6px; }
-#flat:hover { color: #4F46E5; }
-#primary { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4F46E5, stop:1 #7C3AED);
-           color: #FFFFFF; border: none; border-radius: 11px; font-size: 15px;
-           font-weight: 700; padding: 12px 30px; }
-#primary:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4338CA, stop:1 #6D28D9); }
-#primary:disabled { background: #C9CBEA; color: #FFFFFF; }
-#danger { color: #B42318; background: #FEF3F2; border: 1px solid #FECDCA; }
-#danger:hover { background: #FEE4E2; }
-#danger:disabled { color: #A3A8B8; background: #F3F4F8; border: 1px solid #E4E7F0; }
-QSpinBox, QDoubleSpinBox { padding-right: 22px; }
-QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-origin: border;
-    subcontrol-position: top right; width: 20px; border: none; background: transparent; }
-QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-origin: border;
-    subcontrol-position: bottom right; width: 20px; border: none; background: transparent; }
-QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(@UP@); width: 10px; height: 6px; }
-QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(@DOWN@); width: 10px; height: 6px; }
-QComboBox { padding-right: 24px; }
-QComboBox::drop-down { border: none; width: 22px; }
-QComboBox::down-arrow { image: url(@DOWN@); width: 10px; height: 6px; }
-#segWrap { background: #EEF0F6; border-radius: 11px; }
-#seg { background: transparent; border: 1px solid transparent; border-radius: 9px;
-       padding: 9px 16px; color: #4B5563; font-size: 13px; }
-#seg:hover { color: #111827; }
-#seg:checked { background: #FFFFFF; color: #4338CA; border: 1px solid #DCDFF5; }
-QTabWidget::pane { border: none; top: -1px; }
-QTabBar { qproperty-drawBase: 0; }
-QTabBar::tab { background: transparent; color: #6B7280; padding: 6px 12px; margin-right: 4px;
-               border-radius: 8px; font-weight: 600; }
-QTabBar::tab:selected { background: #EEF0FF; color: #4338CA; }
-QTabBar::tab:hover { color: #111827; }
-QProgressBar { background: #E6E8F1; border: none; border-radius: 4px; }
-QProgressBar::chunk { border-radius: 4px;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4F46E5, stop:1 #9333EA); }
-#banner { background: #FFF7ED; border: 1px solid #FED7AA; border-radius: 12px; }
-#chipOk { color: #067647; background: #ECFDF3; border-radius: 11px; padding: 4px 12px;
-          font-weight: 600; font-size: 12px; }
-#chipWarn { color: #B54708; background: #FFFAEB; border-radius: 11px; padding: 4px 12px;
-            font-weight: 600; font-size: 12px; }
-#status { font-size: 13px; color: #374151; }
-#footer { color: #9AA0B1; font-size: 11px; }
-#testline { font-family: monospace; color: #374151; background: #F8F9FC;
-            border: 1px dashed #D8DCE8; border-radius: 6px; padding: 6px; }
-QMenu { background: #FFFFFF; border: 1px solid #E4E7F0; padding: 4px; }
-QMenu::item { padding: 6px 18px; border-radius: 6px; }
-QMenu::item:selected { background: #EEF0FF; color: #4338CA; }
-QMenu::item:disabled { color: #A3A8B8; }
+# ---------------------------------------------------------------------------
+# Look: icons, colours and the style sheet (see docs/DESIGN.md)
+# ---------------------------------------------------------------------------
+
+# Icons from Lucide (https://lucide.dev), ISC License,
+# Copyright (c) 2026 Lucide Icons and Contributors. See THIRD_PARTY_NOTICES.md.
+ICONS = {
+    'play': '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
+    'square': '<rect width="18" height="18" x="3" y="3" rx="2"/>',
+    'rotate-ccw': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/> <path d="M3 3v5h5"/>',
+    'clipboard-paste': '<path d="M12 14h8"/> <path d="M16 4h2a2 2 0 012 2v2.37"/> <path d="m17 17 3-3-3-3"/> <path d="M8 4H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2v-.37"/> <rect x="8" y="2" width="8" height="4" rx="1"/>',
+    'keyboard': '<path d="M10 8h.01"/> <path d="M12 12h.01"/> <path d="M14 8h.01"/> <path d="M16 12h.01"/> <path d="M18 8h.01"/> <path d="M6 8h.01"/> <path d="M7 16h10"/> <path d="M8 12h.01"/> <rect width="20" height="16" x="2" y="4" rx="2"/>',
+    'folder-open': '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+    'refresh-cw': '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/> <path d="M21 3v5h-5"/> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/> <path d="M8 16H3v5"/>',
+    'history': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/> <path d="M3 3v5h5"/> <path d="M12 7v5l4 2"/>',
+    'bookmark': '<path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/>',
+    'info': '<circle cx="12" cy="12" r="10"/> <path d="M12 16v-4"/> <path d="M12 8h.01"/>',
+    'chevron-down': '<path d="m6 9 6 6 6-6"/>',
+    'chevron-up': '<path d="m18 15-6-6-6 6"/>',
+    'file-text': '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/>',
+    'circle-check': '<circle cx="12" cy="12" r="10"/> <path d="m9 12 2 2 4-4"/>',
+    'circle-pause': '<circle cx="12" cy="12" r="10"/> <line x1="10" x2="10" y1="15" y2="9"/> <line x1="14" x2="14" y1="15" y2="9"/>',
+    'triangle-alert': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/> <path d="M12 9v4"/> <path d="M12 17h.01"/>',
+    'circle-play': '<path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z"/> <circle cx="12" cy="12" r="10"/>',
+    'sun-moon': '<path d="M12 2v2"/> <path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"/> <path d="M16 12a4 4 0 0 0-4-4"/> <path d="m19 5-1.256 1.256"/> <path d="M20 12h2"/>',
+    'check': '<path d="M20 6 9 17l-5-5"/>',
+    'x': '<path d="M18 6 6 18"/> <path d="m6 6 12 12"/>',
+}
+
+APPEARANCES = [("system", "Match system"), ("light", "Light"), ("dark", "Dark")]
+
+# Neutral colours per colour scheme. The accent is added by make_tokens().
+BASE_TOKENS = {
+    "light": dict(
+        bg_mac="#F2F2F5", bg_win="#F3F3F3", surface="#FFFFFF", field="#FFFFFF",
+        sunken="#F4F4F7", hover="#EBECEF", pressed="#E1E3E7", text="#1C1F24",
+        muted="#585E69", line="#DCDEE3", line_strong="#8B919B", editor="#FFFFFF",
+        disabled="#9AA0A8", scroll="#C2C6CD", success="#1C7A3A", warning="#8F5200",
+        danger="#B8322A", danger_fill="#B8322A"),
+    "dark": dict(
+        bg_mac="#1E1E21", bg_win="#202020", surface="#29292D", field="#202023",
+        sunken="#242427", hover="#34343A", pressed="#3E3E45", text="#EDEDF0",
+        muted="#A8ACB5", line="#3B3C41", line_strong="#7C808A", editor="#1C1C1F",
+        disabled="#6E727A", scroll="#56585F", success="#5CC27C", warning="#E4A84A",
+        danger="#F27A6F", danger_fill="#C4372E"),
+}
+FALLBACK_ACCENT = "#2F5BD3"
+
+# Shape and size per platform: macOS controls are a little smaller and rounder.
+METRICS = {
+    "mac": dict(r_ctrl=7, r_panel=10, pad_v=6, pad_h=10, ctrl_h=18, check=16),
+    "windows": dict(r_ctrl=5, r_panel=8, pad_v=6, pad_h=12, ctrl_h=18, check=16),
+}
+
+
+def _rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _hex(rgb):
+    return "#" + "".join(f"{max(0, min(255, round(v))):02X}" for v in rgb)
+
+
+def mix(a, b, t):
+    """Blends colour a towards colour b by t (0 = a, 1 = b)."""
+    ra, rb = _rgb(a), _rgb(b)
+    return _hex([x + (y - x) * t for x, y in zip(ra, rb)])
+
+
+def luminance(h):
+    out = []
+    for v in _rgb(h):
+        v /= 255
+        out.append(v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]
+
+
+def contrast(a, b):
+    la, lb = luminance(a), luminance(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+def fit_contrast(color, against, target, toward):
+    """Moves a colour towards black or white until it reaches the contrast target."""
+    c = color
+    for _ in range(40):
+        if contrast(c, against) >= target:
+            break
+        c = mix(c, toward, 0.06)
+    return c
+
+
+def make_tokens(scheme, accent=None, look=None):
+    look = look or ("mac" if IS_MAC else "windows")
+    t = dict(BASE_TOKENS[scheme])
+    t["scheme"] = scheme
+    t["bg"] = t["bg_mac"] if look == "mac" else t["bg_win"]
+    base = accent or FALLBACK_ACCENT
+    # Filled buttons carry white text, so the fill must reach 4.5:1 against white.
+    fill = fit_contrast(base, "#FFFFFF", 4.5, "#000000")
+    if scheme == "light":
+        text_acc = fit_contrast(fill, t["surface"], 4.5, "#000000")
+        soft = mix(fill, t["surface"], 0.88)
+    else:
+        text_acc = fit_contrast(base, t["surface"], 4.5, "#FFFFFF")
+        soft = mix(fill, t["surface"], 0.78)
+    # selected tabs, method and menu items put accent text on the soft accent background
+    toward = "#000000" if scheme == "light" else "#FFFFFF"
+    text_acc = fit_contrast(text_acc, soft, 4.5, toward)
+    t.update(accent=fill, accent_text=text_acc, accent_soft=soft,
+             accent_hover=mix(fill, "#000000", 0.12), focus=text_acc,
+             success_soft=mix(t["success"], t["surface"], 0.88 if scheme == "light" else 0.8),
+             warning_soft=mix(t["warning"], t["surface"], 0.88 if scheme == "light" else 0.8))
+    t.update(METRICS[look])
+    return t
+
+
+def font_sizes(app_font):
+    """Text sizes in points, relative to the system font so system text settings carry over."""
+    base = app_font.pointSizeF()
+    if base <= 0:
+        base = 13.0 if IS_MAC else 10.5
+    if IS_WIN and base < 10:
+        base = base * 10.5 / 9  # Windows 11 body text is 14 px (10.5 pt); the classic default is 9 pt
+    return dict(body=round(base, 1), small=round(base * 0.92, 1), section=round(base * 1.08, 1),
+                title=round(base * 1.55, 1), primary=round(base * 1.08, 1))
+
+
+def svg_icon_pixmap(name, color, size=16, filled=False, dpr=2.0, gap=0):
+    fill = color if filled else "none"
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
+           f'fill="{fill}" stroke="{color}" stroke-width="2" stroke-linecap="round" '
+           f'stroke-linejoin="round">{ICONS[name]}</svg>')
+    renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
+    px = int(round(size * dpr))
+    pm = QPixmap(px + int(round(gap * dpr)), px)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    renderer.render(p, QRectF(0, 0, px, px))
+    p.end()
+    pm.setDevicePixelRatio(dpr)
+    return pm
+
+
+def make_icon(name, color, on_color=None, disabled=None, size=16, filled=False, gap=0):
+    icon = QIcon()
+    icon.addPixmap(svg_icon_pixmap(name, color, size, filled, gap=gap), QIcon.Normal, QIcon.Off)
+    icon.addPixmap(svg_icon_pixmap(name, on_color or color, size, filled, gap=gap),
+                   QIcon.Normal, QIcon.On)
+    if disabled:
+        for state in (QIcon.Off, QIcon.On):
+            icon.addPixmap(svg_icon_pixmap(name, disabled, size, filled, gap=gap), QIcon.Disabled, state)
+    return icon
+
+
+def logo_pixmap(t, size=44, dpr=2.0):
+    """The app mark: one keycap-like rounded square in the accent colour with a keyboard icon."""
+    px = int(round(size * dpr))
+    pm = QPixmap(px, px)
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(t["accent"]))
+    p.drawRoundedRect(QRectF(0, 0, size, size), size * 0.24, size * 0.24)
+    glyph = size * 0.58
+    inner = svg_icon_pixmap("keyboard", "#FFFFFF", glyph, dpr=dpr)
+    off = (size - glyph) / 2
+    p.drawPixmap(QRectF(off, off, glyph, glyph), inner, QRectF(inner.rect()))
+    p.end()
+    return pm
+
+
+_IMG_DIR = None
+
+
+def theme_images(t):
+    """Small images the style sheet refers to (Qt style sheets need image files)."""
+    global _IMG_DIR
+    if _IMG_DIR is None:
+        import tempfile
+        _IMG_DIR = tempfile.mkdtemp(prefix="remotetyper-")
+    paths = {}
+    for key, name, color, size in (("up", "chevron-up", t["muted"], 12),
+                                   ("down", "chevron-down", t["muted"], 12),
+                                   ("down_dis", "chevron-down", t["disabled"], 12),
+                                   ("check", "check", "#FFFFFF", 14)):
+        path = os.path.join(_IMG_DIR, f"{key}-{color.lstrip('#')}.png")
+        if not os.path.exists(path):
+            svg_icon_pixmap(name, color, size).save(path)
+        paths[key] = path.replace("\\", "/")
+    return paths
+
+
+def build_style(t, f, img):
+    """The whole style sheet, built from the colour tokens (t), font sizes (f) and images."""
+    rc, rp, pv, ph, ch = t["r_ctrl"], t["r_panel"], t["pad_v"], t["pad_h"], t["ctrl_h"]
+    return f"""
+QWidget {{ font-size: {f['body']}pt; color: {t['text']}; }}
+#window, #page, #scroll {{ background: {t['bg']}; border: none; }}
+#card {{ background: {t['surface']}; border: 1px solid {t['line']}; border-radius: {rp}px; }}
+#actionbar {{ background: {t['surface']}; border-top: 1px solid {t['line']}; }}
+#title {{ font-size: {f['title']}pt; font-weight: 600; }}
+#subtitle {{ color: {t['muted']}; }}
+#section {{ font-size: {f['section']}pt; font-weight: 600; }}
+#hint, #footer, #stats {{ color: {t['muted']}; font-size: {f['small']}pt; }}
+#status {{ color: {t['text']}; font-weight: 600; }}
+#status[kind="busy"] {{ color: {t['accent_text']}; }}
+#status[kind="success"] {{ color: {t['success']}; }}
+#status[kind="paused"], #status[kind="warning"] {{ color: {t['warning']}; }}
+#status[kind="error"] {{ color: {t['danger']}; }}
+QToolTip {{ background: {t['surface']}; color: {t['text']}; border: 1px solid {t['line']};
+            padding: 4px 6px; }}
+
+QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
+    background: {t['field']}; border: 1px solid {t['line_strong']}; border-radius: {rc}px;
+    padding: {pv}px {ph - 2}px; min-height: {ch}px; selection-background-color: {t['accent']};
+    selection-color: #FFFFFF; }}
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{
+    border: 2px solid {t['focus']}; padding: {pv - 1}px {ph - 3}px; }}
+QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {{
+    color: {t['disabled']}; border-color: {t['line']}; background: {t['sunken']}; }}
+QSpinBox, QDoubleSpinBox {{ padding-right: 26px; }}
+QSpinBox:focus, QDoubleSpinBox:focus {{ padding-right: 25px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-origin: border;
+    subcontrol-position: top right; width: 24px; border: none; background: transparent; }}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-origin: border;
+    subcontrol-position: bottom right; width: 24px; border: none; background: transparent; }}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{ background: {t['hover']}; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url({img['up']}); width: 12px; height: 12px; }}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url({img['down']}); width: 12px; height: 12px; }}
+QComboBox {{ padding-right: 26px; }}
+QComboBox:focus {{ padding-right: 25px; }}
+QComboBox::drop-down {{ border: none; width: 24px; }}
+QComboBox::down-arrow {{ image: url({img['down']}); width: 12px; height: 12px; }}
+QComboBox::down-arrow:disabled {{ image: url({img['down_dis']}); }}
+QComboBox QAbstractItemView {{ background: {t['surface']}; color: {t['text']};
+    border: 1px solid {t['line']}; selection-background-color: {t['accent_soft']};
+    selection-color: {t['accent_text']}; outline: none; padding: 4px; }}
+
+#editor {{ background: {t['editor']}; color: {t['text']}; border: 1px solid {t['line_strong']};
+           border-radius: {rc + 1}px; padding: 8px; selection-background-color: {t['accent']};
+           selection-color: #FFFFFF; }}
+#editor:focus {{ border: 2px solid {t['focus']}; padding: 7px; }}
+#editor[dragging="true"] {{ border: 2px dashed {t['focus']}; padding: 7px;
+                            background: {t['accent_soft']}; }}
+
+QPushButton, QToolButton {{ background: {t['surface']}; border: 1px solid {t['line_strong']};
+    border-radius: {rc}px; padding: {pv}px {ph}px; min-height: {ch}px; font-weight: 500; }}
+QPushButton:hover, QToolButton:hover {{ background: {t['hover']}; }}
+QPushButton:pressed, QToolButton:pressed {{ background: {t['pressed']}; }}
+QPushButton:focus, QToolButton:focus {{ border: 2px solid {t['focus']}; padding: {pv - 1}px {ph - 1}px; }}
+QPushButton:disabled, QToolButton:disabled {{ color: {t['disabled']}; border-color: {t['line']};
+    background: transparent; }}
+#menuBtn {{ padding-right: 24px; }}
+#menuBtn:focus {{ padding-right: 23px; }}
+QToolButton::menu-indicator {{ image: url({img['down']}); subcontrol-origin: padding;
+    subcontrol-position: right center; right: 6px; width: 12px; height: 12px;
+    border: none; background: transparent; }}
+QToolButton::menu-button {{ border: none; background: transparent; width: 0px; }}
+#flat {{ background: transparent; border: 1px solid transparent; padding: 4px; min-height: 0px; }}
+#flat:hover {{ background: {t['hover']}; }}
+#flat:focus {{ border: 2px solid {t['focus']}; padding: 3px; }}
+#flat::menu-indicator {{ image: none; width: 0px; }}
+#quiet {{ background: transparent; border: 1px solid transparent; color: {t['muted']}; }}
+#quiet:hover {{ background: {t['hover']}; color: {t['text']}; }}
+#quiet:focus {{ border: 2px solid {t['focus']}; }}
+#quiet:disabled {{ background: transparent; border-color: transparent; color: {t['disabled']}; }}
+#primary {{ background: {t['accent']}; color: #FFFFFF; border: 1px solid {t['accent']};
+            border-radius: {rc + 1}px; font-size: {f['primary']}pt; font-weight: 600;
+            padding: {pv + 4}px 22px; }}
+#primary:hover {{ background: {t['accent_hover']}; }}
+#primary:focus {{ border: 2px solid {t['text']}; padding: {pv + 3}px 21px; }}
+#primary:disabled {{ background: {t['sunken']}; color: {t['muted']}; border: 1px solid {t['line']}; }}
+#danger {{ color: {t['danger']}; padding: {pv + 4}px 16px; border-radius: {rc + 1}px; }}
+#danger:focus {{ padding: {pv + 3}px 15px; }}
+#danger[active="true"] {{ background: {t['danger_fill']}; color: #FFFFFF; border: 1px solid {t['danger_fill']};
+                          font-weight: 600; }}
+#danger[active="true"]:hover {{ background: {mix(t['danger_fill'], '#000000', 0.12)}; }}
+#danger[active="true"]:focus {{ border: 2px solid {t['text']}; }}
+#danger:disabled {{ color: {t['disabled']}; background: transparent; border: 1px solid {t['line']}; }}
+#secondary {{ padding: {pv + 4}px 16px; border-radius: {rc + 1}px; }}
+#secondary:focus {{ padding: {pv + 3}px 15px; }}
+
+QCheckBox {{ spacing: 8px; border: 2px solid transparent; border-radius: {rc}px; padding: 1px 4px 1px 2px; }}
+QCheckBox:focus {{ border-color: {t['focus']}; }}
+QCheckBox::indicator {{ width: {t['check']}px; height: {t['check']}px; border-radius: 4px;
+    border: 1px solid {t['line_strong']}; background: {t['field']}; }}
+QCheckBox::indicator:hover {{ border-color: {t['accent_text']}; }}
+QCheckBox::indicator:checked {{ background: {t['accent']}; border: 1px solid {t['accent']};
+    image: url({img['check']}); }}
+QCheckBox:disabled {{ color: {t['disabled']}; }}
+QCheckBox::indicator:disabled {{ background: {t['sunken']}; border-color: {t['line']}; }}
+QCheckBox::indicator:checked:disabled {{ background: {t['disabled']}; border-color: {t['disabled']}; }}
+
+#segWrap {{ background: {t['sunken']}; border: 1px solid {t['line']}; border-radius: {rc + 2}px; }}
+#seg {{ background: transparent; border: 1px solid transparent; border-radius: {rc}px;
+        padding: {pv + 3}px 14px; color: {t['muted']}; font-weight: 500; }}
+#seg:hover {{ color: {t['text']}; }}
+#seg:checked {{ background: {t['surface']}; color: {t['accent_text']}; border: 1px solid {t['line']};
+                font-weight: 600; }}
+#seg:focus {{ border: 2px solid {t['focus']}; padding: {pv + 2}px 13px; }}
+
+QTabWidget::pane {{ border: none; }}
+QTabBar {{ qproperty-drawBase: 0; }}
+QTabBar::tab {{ background: transparent; color: {t['muted']}; padding: 5px 12px; margin-right: 4px;
+                border: 1px solid transparent; border-radius: {rc}px; font-weight: 500; }}
+QTabBar::tab:selected {{ background: {t['accent_soft']}; color: {t['accent_text']}; font-weight: 600; }}
+QTabBar::tab:hover:!selected {{ color: {t['text']}; background: {t['hover']}; }}
+QTabBar:focus {{ outline: none; }}
+QTabBar::tab:selected:focus {{ border: 2px solid {t['focus']}; padding: 4px 11px; }}
+
+QProgressBar {{ background: {t['sunken']}; border: 1px solid {t['line']}; border-radius: 3px; }}
+QProgressBar::chunk {{ background: {t['accent']}; border-radius: 3px; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+QScrollBar::handle:vertical, QScrollBar::handle:horizontal {{ background: {t['scroll']};
+    border-radius: 3px; min-height: 28px; min-width: 28px; }}
+QScrollBar::handle:hover {{ background: {t['muted']}; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0px; height: 0px; border: none; background: none; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
+
+#banner {{ background: {t['warning_soft']}; border: 1px solid {mix(t['warning'], t['surface'], 0.6)};
+           border-radius: {rp}px; }}
+#chipOk, #chipWarn {{ border-radius: 10px; padding: 3px 10px; font-weight: 600; font-size: {f['small']}pt; }}
+#chipOk {{ color: {t['success']}; background: {t['success_soft']}; }}
+#chipWarn {{ color: {t['warning']}; background: {t['warning_soft']}; }}
+#testline {{ font-family: monospace; background: {t['sunken']}; border: 1px dashed {t['line_strong']};
+             border-radius: {rc}px; padding: 6px; }}
+QMenu {{ background: {t['surface']}; border: 1px solid {t['line']}; padding: 4px; }}
+QMenu::item {{ padding: 5px 20px 5px 12px; border-radius: {rc - 1}px; }}
+QMenu::item:selected {{ background: {t['accent_soft']}; color: {t['accent_text']}; }}
+QMenu::item:disabled {{ color: {t['disabled']}; }}
+QMenu::separator {{ height: 1px; background: {t['line']}; margin: 4px 6px; }}
+QMenu::indicator {{ width: 14px; height: 14px; }}
+QMessageBox, QInputDialog {{ background: {t['surface']}; }}
 """
 
 
-def arrow_images():
-    """Draws small arrow images for the number boxes (Qt style sheets need image files)."""
-    import tempfile
-    from PySide6.QtGui import QPainter, QPixmap, QPolygonF
-    from PySide6.QtCore import QPointF
-    folder = tempfile.mkdtemp(prefix="remotetyper-")
-    paths = {}
-    for name, pts in (("up", [(0, 6), (5, 0), (10, 6)]), ("down", [(0, 0), (5, 6), (10, 0)])):
-        pm = QPixmap(20, 12)
-        pm.fill(Qt.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#6B7280"))
-        p.drawPolygon(QPolygonF([QPointF(x * 2, y * 2) for x, y in pts]))
-        p.end()
-        pm.setDevicePixelRatio(2)
-        path = os.path.join(folder, f"{name}.png")
-        pm.save(path)
-        paths[name] = path.replace("\\", "/")
-    return paths
+def build_palette(t):
+    pal = QPalette()
+    roles = {
+        QPalette.Window: t["bg"], QPalette.WindowText: t["text"], QPalette.Base: t["field"],
+        QPalette.AlternateBase: t["sunken"], QPalette.Text: t["text"], QPalette.Button: t["surface"],
+        QPalette.ButtonText: t["text"], QPalette.Highlight: t["accent"],
+        QPalette.HighlightedText: "#FFFFFF", QPalette.PlaceholderText: t["muted"],
+        QPalette.ToolTipBase: t["surface"], QPalette.ToolTipText: t["text"],
+        QPalette.Link: t["accent_text"], QPalette.BrightText: "#FFFFFF",
+        QPalette.Light: t["surface"], QPalette.Midlight: t["line"], QPalette.Mid: t["line"],
+        QPalette.Dark: t["line_strong"], QPalette.Shadow: t["line_strong"],
+    }
+    if hasattr(QPalette, "Accent"):
+        roles[QPalette.Accent] = t["accent"]
+    for role, color in roles.items():
+        pal.setColor(role, QColor(color))
+    for role in (QPalette.Text, QPalette.WindowText, QPalette.ButtonText):
+        pal.setColor(QPalette.Disabled, role, QColor(t["disabled"]))
+    return pal
+
+
+def system_accent(app):
+    """The accent colour chosen in the system settings, if Qt can read it (Qt 6.6 and later)."""
+    try:
+        c = app.palette().color(QPalette.Accent)
+    except AttributeError:
+        return None
+    # #308CC6 is Qt's built-in default, i.e. the system did not provide an accent
+    if not c.isValid() or c.name().lower() == "#308cc6":
+        return None
+    return c.name()
+
+
+class ThemeManager(QObject):
+    """Applies the light or dark look, following the system unless the user picks one."""
+    changed = Signal()
+    _instance = None
+
+    def __init__(self, app, accent=None):
+        super().__init__(app)
+        self.app = app
+        self.accent = accent
+        self.mode = "system"
+        self.tokens = None
+        self.fonts = font_sizes(app.font())
+        hints = app.styleHints()
+        if hasattr(hints, "colorSchemeChanged"):
+            hints.colorSchemeChanged.connect(self._system_changed)
+        ThemeManager._instance = self
+
+    @classmethod
+    def get(cls, app=None):
+        if cls._instance is None:
+            app = app or QApplication.instance()
+            cls(app, system_accent(app))
+        return cls._instance
+
+    def system_scheme(self):
+        try:
+            dark = self.app.styleHints().colorScheme() == Qt.ColorScheme.Dark
+        except AttributeError:
+            dark = False
+        return "dark" if dark else "light"
+
+    def set_mode(self, mode):
+        self.mode = mode if mode in ("system", "light", "dark") else "system"
+        self.apply()
+
+    def _tell_platform(self, scheme):
+        """Lets the title bar and native dialogs match (Qt 6.8 and later)."""
+        hints = self.app.styleHints()
+        try:
+            if scheme is None:
+                if hasattr(hints, "unsetColorScheme"):
+                    hints.unsetColorScheme()
+            elif hasattr(hints, "setColorScheme"):
+                hints.setColorScheme(Qt.ColorScheme.Dark if scheme == "dark" else Qt.ColorScheme.Light)
+        except Exception:
+            pass
+
+    def apply(self):
+        if self.mode == "system":
+            self._tell_platform(None)
+            scheme = self.system_scheme()
+        else:
+            scheme = self.mode
+            self._tell_platform(scheme)
+        self.tokens = make_tokens(scheme, self.accent)
+        self.app.setPalette(build_palette(self.tokens))
+        self.app.setStyleSheet(build_style(self.tokens, self.fonts, theme_images(self.tokens)))
+        self.changed.emit()
+
+    def _system_changed(self, *_):
+        if self.mode == "system" and self.tokens and self.system_scheme() != self.tokens["scheme"]:
+            self.apply()
 
 
 # ---------------------------------------------------------------------------
@@ -1094,7 +1449,9 @@ def arrow_images():
 # ---------------------------------------------------------------------------
 
 class MainWindow(QMainWindow):
-    def __init__(self, backend):
+    NARROW = 900  # below this width the Method and Options panels stack
+
+    def __init__(self, backend, theme=None):
         super().__init__()
         self.b = backend
         self.runner = Runner(backend)
@@ -1114,15 +1471,24 @@ class MainWindow(QMainWindow):
         self._settings_for_run = None
         self._applying_preset = False
         self._hotkey_on = False
+        self._icon_slots = []
+        self._status_kind = "info"
+        self._source_kind = None
+
+        self.theme = theme or ThemeManager.get()
+        mode = self.qs.value("appearance", "system", str)
+        self.theme.mode = mode if mode in ("system", "light", "dark") else "system"
+        self.theme.apply()
+        self.theme.changed.connect(self._retint)
 
         self.setWindowTitle(APP_NAME)
-        self.setMinimumSize(720, 480)
+        self.setMinimumSize(640, 480)
         screen = QGuiApplication.primaryScreen()
         avail = screen.availableGeometry() if screen else None
         if avail is not None:
-            self.resize(min(1020, avail.width() - 40), min(840, avail.height() - 40))
+            self.resize(min(1020, avail.width() - 40), min(860, avail.height() - 40))
         else:
-            self.resize(1020, 840)
+            self.resize(1020, 860)
         self.setAcceptDrops(True)
         self._build()
         self._load_settings()
@@ -1136,47 +1502,60 @@ class MainWindow(QMainWindow):
         if last and os.path.isfile(last):
             self.load_file(last, quiet=True)
 
+    # ---- icons that follow the theme -------------------------------------------
+    def _icon(self, widget, name, color="muted", on_color=None, size=16, filled=False):
+        """Registers an icon so it is redrawn in the right colours when the theme changes."""
+        self._icon_slots.append((widget, name, color, on_color, size, filled))
+        self._paint_icon(widget, name, color, on_color, size, filled)
+
+    def _paint_icon(self, widget, name, color, on_color, size, filled):
+        t = self.theme.tokens
+        c = t.get(color, color)
+        oc = t.get(on_color, on_color) if on_color else None
+        if isinstance(widget, QLabel):
+            widget.setPixmap(svg_icon_pixmap(name, c, size, filled))
+        else:
+            gap = 6 if widget.text() else 0
+            widget.setIcon(make_icon(name, c, oc, t["disabled"], size, filled, gap))
+            widget.setIconSize(QSize(size + gap, size))
+
+    def _retint(self):
+        for slot in self._icon_slots:
+            self._paint_icon(*slot)
+        t = self.theme.tokens
+        self.logo.setPixmap(logo_pixmap(t))
+        self.editor.set_code_font(code_font(self.theme.fonts["body"]))
+        self._paint_status_icon()
+        self._paint_stop()
+        if self._source_kind:
+            self._set_source(self._source_kind, self.file_label.text())
+        for act in self.appearance_actions:
+            act.setChecked(act.data() == self.theme.mode)
+
     # ---- layout ------------------------------------------------------------
     def _build(self):
+        window = QWidget()
+        window.setObjectName("window")
+        wl = QVBoxLayout(window)
+        wl.setContentsMargins(0, 0, 0, 0)
+        wl.setSpacing(0)
+        self.setCentralWidget(window)
+
         root = QWidget()
-        root.setObjectName("root")
+        root.setObjectName("page")
         scroll = QScrollArea()
         scroll.setObjectName("scroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setWidget(root)
-        self.setCentralWidget(scroll)
+        wl.addWidget(scroll, 1)
         self.content = root  # scrolls on small screens instead of squeezing
         outer = QVBoxLayout(root)
-        outer.setContentsMargins(22, 18, 22, 14)
-        outer.setSpacing(14)
+        outer.setContentsMargins(20, 14, 20, 14)
+        outer.setSpacing(12)
 
-        # header
-        head = QHBoxLayout()
-        logo = QLabel("⌨")
-        logo.setObjectName("logo")
-        logo.setFixedSize(48, 48)
-        logo.setAlignment(Qt.AlignCenter)
-        head.addWidget(logo)
-        titles = QVBoxLayout()
-        titles.setSpacing(2)
-        title = QLabel(APP_NAME)
-        title.setObjectName("title")
-        titles.addWidget(title)
-        sub = QLabel("Sends your code to a remote desktop: pasted in chunks or typed key by key.")
-        sub.setObjectName("subtitle")
-        titles.addWidget(sub)
-        head.addLayout(titles, 1)
-        self.chip = QLabel()
-        self.chip.setVisible(IS_MAC)
-        head.addWidget(self.chip, 0, Qt.AlignTop)
-        about = QPushButton("ⓘ")
-        about.setObjectName("flat")
-        about.setToolTip("About Remote Typer")
-        about.setCursor(Qt.PointingHandCursor)
-        about.clicked.connect(self.show_about)
-        head.addWidget(about, 0, Qt.AlignTop)
-        outer.addLayout(head)
+        outer.addLayout(self._build_header())
 
         # accessibility banner (macOS)
         self.banner = QFrame()
@@ -1194,104 +1573,15 @@ class MainWindow(QMainWindow):
         self.banner.setVisible(False)
         outer.addWidget(self.banner)
 
-        # code card
-        src, sl = card()
-        top = QHBoxLayout()
-        top.addWidget(section("Code"))
-        top.addStretch()
-        self.recent_btn = QToolButton()
-        self.recent_btn.setText("Recent ▾")
-        self.recent_btn.setPopupMode(QToolButton.InstantPopup)
-        self.recent_menu = QMenu(self)
-        self.recent_menu.aboutToShow.connect(self.fill_recent_menu)
-        self.recent_btn.setMenu(self.recent_menu)
-        self.snip_btn = QToolButton()
-        self.snip_btn.setText("Snippets ▾")
-        self.snip_btn.setPopupMode(QToolButton.InstantPopup)
-        self.snip_menu = QMenu(self)
-        self.snip_menu.aboutToShow.connect(self.fill_snippet_menu)
-        self.snip_btn.setMenu(self.snip_menu)
-        top.addWidget(self.recent_btn)
-        top.addWidget(self.snip_btn)
-        sl.addLayout(top)
-        prow = QHBoxLayout()
-        self.path_edit = PathEdit()
-        example = (r"C:\Users\me\Documents\analysis.sas" if IS_WIN
-                   else "~/Downloads/Code & Scripts/paste_material.py")
-        self.path_edit.setPlaceholderText(f"File path, e.g. {example}")
-        self.path_edit.returnPressed.connect(self.load_from_field)
-        self.path_edit.fileDropped.connect(self.load_file)
-        prow.addWidget(self.path_edit, 1)
-        for text, slot in (("Load", self.load_from_field), ("Browse…", self.browse),
-                           ("↻ Reload", self.reload_file)):
-            btn = QPushButton(text)
-            btn.clicked.connect(slot)
-            prow.addWidget(btn)
-        sl.addLayout(prow)
-        self.editor = CodeEditor()
-        self.editor.setMinimumHeight(170)
-        self.editor.fileDropped.connect(self.load_file)
-        self.editor.textChanged.connect(self.on_text_changed)
-        sl.addWidget(self.editor, 1)
-        srow = QHBoxLayout()
-        self.stats = QLabel()
-        self.stats.setObjectName("hint")
-        self.file_label = QLabel()
-        self.file_label.setObjectName("hint")
-        srow.addWidget(self.stats)
-        srow.addStretch()
-        srow.addWidget(self.file_label)
-        clear = QPushButton("Clear")
-        clear.clicked.connect(self.clear_text)
-        srow.addWidget(clear)
-        sl.addLayout(srow)
-        outer.addWidget(src, 1)
+        outer.addWidget(self._build_code_card(), 1)
 
-        # method + options side by side
-        row = QHBoxLayout()
-        row.setSpacing(14)
-        row.addWidget(self._build_method_card(), 3)
-        row.addWidget(self._build_options_card(), 2)
-        outer.addLayout(row)
+        self.settings_row = QBoxLayout(QBoxLayout.LeftToRight)
+        self.settings_row.setSpacing(12)
+        self.settings_row.addWidget(self._build_method_card(), 3)
+        self.settings_row.addWidget(self._build_options_card(), 2)
+        outer.addLayout(self.settings_row)
 
-        # actions
-        arow = QHBoxLayout()
-        arow.setSpacing(10)
-        self.start_btn = QPushButton("▶  Start")
-        self.start_btn.setObjectName("primary")
-        self.start_btn.setCursor(Qt.PointingHandCursor)
-        self.start_btn.setMinimumWidth(260)
-        self.start_btn.clicked.connect(lambda: self.start())
-        self.over_btn = QPushButton("Start over")
-        self.over_btn.clicked.connect(self.start_over)
-        self.stop_btn = QPushButton("■  Stop")
-        self.stop_btn.setObjectName("danger")
-        self.stop_btn.clicked.connect(self.stop)
-        arow.addWidget(self.start_btn)
-        arow.addWidget(self.over_btn)
-        arow.addWidget(self.stop_btn)
-        right = QVBoxLayout()
-        right.setSpacing(6)
-        self.progress = QProgressBar()
-        self.progress.setTextVisible(False)
-        self.progress.setFixedHeight(8)
-        self.status = QLabel("Load or paste your code, then press Start.")
-        self.status.setObjectName("status")
-        self.status.setWordWrap(True)
-        right.addWidget(self.status)
-        right.addWidget(self.progress)
-        arow.addLayout(right, 1)
-        outer.addLayout(arow)
-
-        foot = QHBoxLayout()
-        f1 = QLabel("Stop anytime: press Esc, or move the pointer to the top-left corner of the screen.")
-        f1.setObjectName("footer")
-        f2 = QLabel(f"Version {APP_VERSION}")
-        f2.setObjectName("footer")
-        foot.addWidget(f1)
-        foot.addStretch()
-        foot.addWidget(f2)
-        outer.addLayout(foot)
+        wl.addWidget(self._build_action_bar())
 
         speed_widgets = (self.chunk_lines, self.clip_wait, self.chunk_pause, self.char_delay,
                          self.hold, self.newline_extra)
@@ -1301,9 +1591,164 @@ class MainWindow(QMainWindow):
             w.valueChanged.connect(self.update_stats)
         for w in (self.tabs_spaces, self.strip_indent, self.smart_quotes):
             w.toggled.connect(self.update_stats)
+        # Buttons and boxes take focus from the keyboard (Tab), not from a mouse click,
+        # so the focus ring only appears for people who navigate with the keyboard.
+        for w in window.findChildren(QAbstractButton):
+            w.setFocusPolicy(Qt.TabFocus)
+        self.tabs.tabBar().setFocusPolicy(Qt.TabFocus)
+        self._steady_layout()
         self.on_mode_changed()
         self.on_split_changed()
         self.set_running(False)
+        self._retint()
+
+    def _steady_layout(self):
+        """Keeps the layout still when switching tabs or methods."""
+        pages = [self.tabs.widget(i) for i in range(self.tabs.count())]
+        tallest = max(p.sizeHint().height() for p in pages)
+        self.tabs.setMinimumHeight(tallest + self.tabs.tabBar().sizeHint().height() + 4)
+        grids = [self.stack.widget(i).layout() for i in range(self.stack.count())]
+        for col in (0, 1, 2):
+            width = 0
+            for g in grids:
+                for row in range(g.rowCount()):
+                    item = g.itemAtPosition(row, col)
+                    if item and item.widget() and g.getItemPosition(
+                            g.indexOf(item.widget()))[3] == 1:
+                        width = max(width, item.widget().sizeHint().width())
+            for g in grids:
+                g.setColumnMinimumWidth(col, width)
+
+    def _build_header(self):
+        head = QHBoxLayout()
+        head.setSpacing(12)
+        self.logo = QLabel()
+        self.logo.setFixedSize(44, 44)
+        self.logo.setAccessibleName(APP_NAME)
+        head.addWidget(self.logo, 0, Qt.AlignTop)
+        titles = QVBoxLayout()
+        titles.setSpacing(2)
+        title = QLabel(APP_NAME)
+        title.setObjectName("title")
+        titles.addWidget(title)
+        sub = QLabel("Sends your code to a remote desktop: pasted in chunks or typed key by key.")
+        sub.setObjectName("subtitle")
+        sub.setWordWrap(True)
+        titles.addWidget(sub)
+        head.addLayout(titles, 1)
+        self.chip = QLabel()
+        self.chip.setVisible(IS_MAC)
+        head.addWidget(self.chip, 0, Qt.AlignTop)
+
+        self.appearance_btn = QToolButton()
+        self.appearance_btn.setObjectName("flat")
+        self.appearance_btn.setToolTip("Appearance")
+        self.appearance_btn.setAccessibleName("Appearance")
+        self.appearance_btn.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(self)
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        self.appearance_actions = []
+        for key, label in APPEARANCES:
+            act = menu.addAction(label)
+            act.setCheckable(True)
+            act.setData(key)
+            group.addAction(act)
+            act.triggered.connect(lambda _=False, k=key: self.set_appearance(k))
+            self.appearance_actions.append(act)
+        self.appearance_btn.setMenu(menu)
+        self._icon(self.appearance_btn, "sun-moon", "muted", size=18)
+        head.addWidget(self.appearance_btn, 0, Qt.AlignTop)
+
+        about = QToolButton()
+        about.setObjectName("flat")
+        about.setToolTip("About Remote Typer")
+        about.setAccessibleName("About Remote Typer")
+        about.clicked.connect(self.show_about)
+        self._icon(about, "info", "muted", size=18)
+        head.addWidget(about, 0, Qt.AlignTop)
+        return head
+
+    def _build_code_card(self):
+        src, sl = card()
+        top = QHBoxLayout()
+        top.addWidget(section("Code"))
+        top.addStretch()
+        self.recent_btn = QToolButton()
+        self.recent_btn.setObjectName("menuBtn")
+        self.recent_btn.setText("Recent")
+        self.recent_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.recent_btn.setPopupMode(QToolButton.InstantPopup)
+        self.recent_menu = QMenu(self)
+        self.recent_menu.aboutToShow.connect(self.fill_recent_menu)
+        self.recent_btn.setMenu(self.recent_menu)
+        self._icon(self.recent_btn, "history")
+        self.snip_btn = QToolButton()
+        self.snip_btn.setObjectName("menuBtn")
+        self.snip_btn.setText("Snippets")
+        self.snip_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.snip_btn.setPopupMode(QToolButton.InstantPopup)
+        self.snip_menu = QMenu(self)
+        self.snip_menu.aboutToShow.connect(self.fill_snippet_menu)
+        self.snip_btn.setMenu(self.snip_menu)
+        self._icon(self.snip_btn, "bookmark")
+        top.addWidget(self.recent_btn)
+        top.addWidget(self.snip_btn)
+        sl.addLayout(top)
+
+        prow = QHBoxLayout()
+        prow.setSpacing(8)
+        self.path_edit = PathEdit()
+        self.path_edit.setAccessibleName("File path")
+        example = (r"C:\Users\me\Documents\analysis.sas" if IS_WIN
+                   else "~/Downloads/Code & Scripts/paste_material.py")
+        self.path_edit.setPlaceholderText(f"File path, e.g. {example}")
+        self.path_edit.returnPressed.connect(self.load_from_field)
+        self.path_edit.fileDropped.connect(self.load_file)
+        prow.addWidget(self.path_edit, 1)
+        load = QPushButton("Load")
+        load.clicked.connect(self.load_from_field)
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self.browse)
+        self._icon(browse, "folder-open")
+        self.reload_btn = QPushButton("Reload")
+        self.reload_btn.setToolTip("Load the file again from disk")
+        self.reload_btn.clicked.connect(self.reload_file)
+        self._icon(self.reload_btn, "refresh-cw")
+        for btn in (load, browse, self.reload_btn):
+            prow.addWidget(btn)
+        sl.addLayout(prow)
+
+        self.editor = CodeEditor()
+        self.editor.setAccessibleName("Code to send")
+        self.editor.setAccessibleDescription(
+            "Tab types a tab character. Press Ctrl+Tab to move to the next control.")
+        self.editor.setMinimumHeight(140)
+        self.editor.fileDropped.connect(self.load_file)
+        self.editor.textChanged.connect(self.on_text_changed)
+        sl.addWidget(self.editor, 1)
+
+        srow = QHBoxLayout()
+        srow.setSpacing(8)
+        self.stats = QLabel()
+        self.stats.setObjectName("stats")
+        self.stats.setWordWrap(True)
+        srow.addWidget(self.stats, 1)
+        self.file_icon = QLabel()
+        self.file_icon.setFixedSize(16, 16)
+        self.file_icon.setVisible(False)
+        self.file_label = QLabel()
+        self.file_label.setObjectName("hint")
+        srow.addWidget(self.file_icon)
+        srow.addWidget(self.file_label)
+        self.clear_btn = clear = QPushButton("Clear")
+        clear.setObjectName("quiet")
+        clear.setToolTip("Remove all code from the box")
+        clear.clicked.connect(self.clear_text)
+        self._icon(clear, "x", size=14)
+        srow.addWidget(clear)
+        sl.addLayout(srow)
+        return src
 
     def _build_method_card(self):
         mcard, ml = card()
@@ -1311,15 +1756,17 @@ class MainWindow(QMainWindow):
         seg_wrap = QFrame()
         seg_wrap.setObjectName("segWrap")
         sw = QHBoxLayout(seg_wrap)
-        sw.setContentsMargins(4, 4, 4, 4)
-        sw.setSpacing(4)
-        self.seg_paste = QPushButton("📋  Paste in chunks")
-        self.seg_type = QPushButton("⌨  Type key by key")
+        sw.setContentsMargins(3, 3, 3, 3)
+        sw.setSpacing(3)
+        self.seg_paste = QPushButton("Paste in chunks")
+        self.seg_type = QPushButton("Type key by key")
         self.mode_group = QButtonGroup(self)
-        for i, btn in enumerate((self.seg_paste, self.seg_type)):
+        for i, (btn, icon) in enumerate(((self.seg_paste, "clipboard-paste"),
+                                         (self.seg_type, "keyboard"))):
             btn.setObjectName("seg")
             btn.setCheckable(True)
             btn.setCursor(Qt.PointingHandCursor)
+            self._icon(btn, icon, "muted", "accent_text")
             self.mode_group.addButton(btn, i)
             sw.addWidget(btn, 1)
         (self.seg_paste if IS_MAC else self.seg_type).setChecked(True)
@@ -1343,7 +1790,7 @@ class MainWindow(QMainWindow):
         pg = QGridLayout(pw)
         pg.setContentsMargins(0, 4, 0, 0)
         pg.setHorizontalSpacing(12)
-        pg.setVerticalSpacing(8)
+        pg.setVerticalSpacing(10)
         self.chunk_lines = self._spin(1, 1000, 20)
         self.clip_wait = self._dspin(0.1, 10.0, 0.5, 0.1, " s")
         self.chunk_pause = self._dspin(0.0, 30.0, 0.8, 0.1, " s")
@@ -1370,7 +1817,7 @@ class MainWindow(QMainWindow):
         tg = QGridLayout(tw)
         tg.setContentsMargins(0, 4, 0, 0)
         tg.setHorizontalSpacing(12)
-        tg.setVerticalSpacing(8)
+        tg.setVerticalSpacing(10)
         self.char_delay = self._spin(0, 2000, 20, " ms")
         self.hold = self._spin(0, 500, 5, " ms")
         self.newline_extra = self._spin(0, 5000, 80, " ms", step=10)
@@ -1401,14 +1848,14 @@ class MainWindow(QMainWindow):
 
     def _build_options_card(self):
         ocard, ol = card()
-        ol.setContentsMargins(14, 12, 14, 12)
-        tabs = QTabWidget()
+        ol.addWidget(section("Options"))
+        self.tabs = tabs = QTabWidget()
         tabs.setDocumentMode(True)
 
         run = QWidget()
         rl = QVBoxLayout(run)
-        rl.setContentsMargins(4, 8, 4, 0)
-        rl.setSpacing(6)
+        rl.setContentsMargins(2, 8, 2, 0)
+        rl.setSpacing(8)
         drow = QHBoxLayout()
         drow.addWidget(QLabel("Start after"))
         self.countdown = self._spin(1, 120, 5, " s")
@@ -1433,8 +1880,8 @@ class MainWindow(QMainWindow):
 
         blk = QWidget()
         bl = QVBoxLayout(blk)
-        bl.setContentsMargins(4, 8, 4, 0)
-        bl.setSpacing(6)
+        bl.setContentsMargins(2, 8, 2, 0)
+        bl.setSpacing(8)
         bl.addWidget(QLabel("Split the code into blocks"))
         self.split_combo = QComboBox()
         for label, _ in SPLITS:
@@ -1458,8 +1905,8 @@ class MainWindow(QMainWindow):
 
         ext = QWidget()
         el = QVBoxLayout(ext)
-        el.setContentsMargins(4, 8, 4, 0)
-        el.setSpacing(6)
+        el.setContentsMargins(2, 8, 2, 0)
+        el.setSpacing(8)
         self.hotkey_cb = QCheckBox(f"Start with the shortcut {SHORTCUT_LABEL}")
         self.hotkey_cb.toggled.connect(self.on_hotkey_toggled)
         el.addWidget(self.hotkey_cb)
@@ -1479,9 +1926,76 @@ class MainWindow(QMainWindow):
         tl.setWordWrap(True)
         el.addWidget(tl)
         el.addStretch()
-        tabs.addTab(ext, "Extras")
+        tabs.addTab(ext, "Shortcut and test")
         ol.addWidget(tabs)
         return ocard
+
+    def _build_action_bar(self):
+        bar = QFrame()
+        bar.setObjectName("actionbar")
+        lay = QVBoxLayout(bar)
+        lay.setContentsMargins(20, 12, 20, 10)
+        lay.setSpacing(8)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.start_btn = QPushButton("Start")
+        self.start_btn.setObjectName("primary")
+        self.start_btn.setCursor(Qt.PointingHandCursor)
+        self.start_btn.setMinimumWidth(190)
+        self.start_btn.clicked.connect(lambda: self.start())
+        self._icon(self.start_btn, "play", "#FFFFFF", size=14, filled=True)
+        self.stop_btn = QPushButton("Stop")
+        self.stop_btn.setObjectName("danger")
+        self.stop_btn.clicked.connect(self.stop)
+        self.over_btn = QPushButton("Start over")
+        self.over_btn.setObjectName("secondary")
+        self.over_btn.setToolTip("Forget where it stopped. The next Start sends the code from the beginning.")
+        self.over_btn.clicked.connect(self.start_over)
+        self._icon(self.over_btn, "rotate-ccw", size=14)
+        row.addWidget(self.start_btn)
+        row.addWidget(self.stop_btn)
+        row.addWidget(self.over_btn)
+        row.addSpacing(6)
+        self.status_icon = QLabel()
+        self.status_icon.setFixedSize(18, 18)
+        row.addWidget(self.status_icon, 0, Qt.AlignVCenter)
+        self.status = QLabel(self.IDLE_EMPTY)
+        self.status.setObjectName("status")
+        self.status.setWordWrap(True)
+        self.status.setAccessibleName("Status")
+        row.addWidget(self.status, 1)
+        lay.addLayout(row)
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(6)
+        self.progress.setAccessibleName("Progress")
+        keep = self.progress.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)
+        self.progress.setSizePolicy(keep)
+        lay.addWidget(self.progress)
+        foot = QHBoxLayout()
+        f1 = QLabel("Stop anytime: press Esc, or move the pointer to the top-left corner of the screen.")
+        f1.setObjectName("footer")
+        f1.setWordWrap(True)
+        f2 = QLabel(f"Version {APP_VERSION}")
+        f2.setObjectName("footer")
+        foot.addWidget(f1, 1)
+        foot.addWidget(f2, 0, Qt.AlignRight | Qt.AlignBottom)
+        lay.addLayout(foot)
+        return bar
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if not hasattr(self, "settings_row"):
+            return
+        narrow = self.width() < self.NARROW
+        want = QBoxLayout.TopToBottom if narrow else QBoxLayout.LeftToRight
+        if self.settings_row.direction() != want:
+            self.settings_row.setDirection(want)
+
+    def set_appearance(self, mode):
+        self.qs.setValue("appearance", mode)
+        self.theme.set_mode(mode)
 
     def _spin(self, lo, hi, val, suffix="", step=1):
         w = QSpinBox()
@@ -1532,7 +2046,7 @@ class MainWindow(QMainWindow):
         mode = self.qs.value("mode")
         if mode in ("paste", "type"):
             (self.seg_type if mode == "type" else self.seg_paste).setChecked(True)
-        self.preset_combo.setCurrentIndex(0)
+        self._sync_preset()
         self.apply_on_top(self.on_top.isChecked())
         if str(self.qs.value("hotkey", "false")).lower() in ("true", "1"):
             self.hotkey_cb.setChecked(True)
@@ -1584,8 +2098,59 @@ class MainWindow(QMainWindow):
         if self._hotkey_on and IS_WIN:
             self._install_hotkey()  # the native window may have been recreated
 
-    def set_status(self, msg):
+    IDLE_EMPTY = "Load or paste your code, then press Start."
+    IDLE_READY = "Ready. Press Start, then click in the remote window before the countdown ends."
+
+    STATUS_ICONS = {"busy": ("circle-play", "accent_text"), "success": ("circle-check", "success"),
+                    "paused": ("circle-pause", "warning"), "warning": ("triangle-alert", "warning"),
+                    "error": ("triangle-alert", "danger")}
+
+    def set_status(self, msg, kind="info"):
+        """Shows a message; kind (info, busy, success, paused, warning, error) sets its colour and icon."""
         self.status.setText(msg)
+        if kind != self._status_kind:
+            self._status_kind = kind
+            self.status.setProperty("kind", kind)
+            self.status.style().unpolish(self.status)
+            self.status.style().polish(self.status)
+            self._paint_status_icon()
+
+    def _paint_status_icon(self):
+        spec = self.STATUS_ICONS.get(self._status_kind)
+        if spec:
+            self.status_icon.setPixmap(svg_icon_pixmap(spec[0], self.theme.tokens[spec[1]], 18))
+            self.status_icon.setVisible(True)
+        else:
+            self.status_icon.clear()
+            self.status_icon.setVisible(False)
+
+    def _paint_stop(self):
+        active = self.stop_btn.isEnabled()
+        if self.stop_btn.property("active") != active:
+            self.stop_btn.setProperty("active", active)
+            self.stop_btn.style().unpolish(self.stop_btn)
+            self.stop_btn.style().polish(self.stop_btn)
+        t = self.theme.tokens
+        self.stop_btn.setIcon(make_icon("square", "#FFFFFF" if active else t["danger"], None,
+                                        t["disabled"], 12, filled=True, gap=6))
+        self.stop_btn.setIconSize(QSize(18, 12))
+
+    def _busy(self):
+        return self.runner.running or self.count_timer.isActive() or self.wait_timer.isActive()
+
+    def _refresh_start(self):
+        """Start is available when not busy and there is code (or a run to resume)."""
+        has_code = bool(self.editor.toPlainText().strip())
+        has_work = has_code or (
+            self.job is not None and not self.job.finished() and not self.job.test)
+        self.start_btn.setEnabled(not self._busy() and has_work)
+        self.clear_btn.setEnabled(not self._busy() and bool(self.editor.toPlainText()))
+        if self.status.text() in (self.IDLE_EMPTY, self.IDLE_READY):
+            self.status.setText(self.IDLE_READY if has_code else self.IDLE_EMPTY)
+        self.reload_btn.setEnabled(not self._busy() and bool(self.loaded_path))
+        active = self._busy() or (self.job is not None and self.job.done > 0
+                                  and not self.job.finished() and not self.job.test)
+        self.progress.setVisible(active)
 
     def set_running(self, running):
         self.start_btn.setEnabled(not running)
@@ -1599,6 +2164,11 @@ class MainWindow(QMainWindow):
             self.test_btn.setToolTip("Finish or press Start over first.")
         else:
             self.test_btn.setToolTip("")
+        self._paint_stop()
+        if running:
+            self.progress.setVisible(True)
+        else:
+            self._refresh_start()
 
     def refresh_access(self):
         if not IS_MAC:
@@ -1637,11 +2207,23 @@ class MainWindow(QMainWindow):
         self._applying_preset = False
         self.update_stats()
 
+    def _sync_preset(self):
+        """Shows the preset whose values match the current ones, or Custom."""
+        current = (self.chunk_lines.value(), round(self.clip_wait.value(), 1),
+                   round(self.chunk_pause.value(), 1), self.char_delay.value(),
+                   self.hold.value(), self.newline_extra.value())
+        idx = 0
+        for i, (_, values) in enumerate(PRESETS):
+            if values and tuple(values) == current:
+                idx = i
+                break
+        self.preset_combo.blockSignals(True)
+        self.preset_combo.setCurrentIndex(idx)
+        self.preset_combo.blockSignals(False)
+
     def on_speed_edited(self, *_):
-        if not self._applying_preset and self.preset_combo.currentIndex() != 0:
-            self.preset_combo.blockSignals(True)
-            self.preset_combo.setCurrentIndex(0)
-            self.preset_combo.blockSignals(False)
+        if not self._applying_preset:
+            self._sync_preset()
         self.update_stats()
 
     # ---- jobs ---------------------------------------------------------------
@@ -1693,13 +2275,18 @@ class MainWindow(QMainWindow):
             job, prefix = self.build_job(s), "Ready"
         text = self.editor.toPlainText()
         n_lines = len(text.splitlines())
+        if not text.strip():
+            self.stats.setText("No code yet.")
+            self._refresh_start()
+            return
         left = job.total - job.done
         unit = (f"{left} chunk{'s' if left != 1 else ''}" if job.mode == "paste"
                 else f"{left:,} keys")
         if job.split:
             unit = f"{job.nblocks - job.bi} blocks, {unit}"
-        self.stats.setText(f"{n_lines:,} lines · {len(text):,} characters   ·   "
-                           f"{prefix}: {unit}, about {fmt_duration(self.estimate(job))}")
+        lines = f"{n_lines:,} line{'s' if n_lines != 1 else ''}, {len(text):,} characters."
+        self.stats.setText(f"{lines}  {prefix}: {unit}, about {fmt_duration(self.estimate(job))}.")
+        self._refresh_start()
 
     def on_mode_changed(self, *_):
         if self.mode() == "paste":
@@ -1788,7 +2375,7 @@ class MainWindow(QMainWindow):
             return
         self.editor.setPlainText(text)
         self.loaded_path = self.loaded_text = self.loaded_mtime = None
-        self.file_label.setText(f"✂ {name}")
+        self._set_source("snippet", name)
         self.set_status(f"Snippet “{name}” loaded.")
 
     def save_snippet(self, name=None):
@@ -1841,7 +2428,7 @@ class MainWindow(QMainWindow):
             return
         path = clean_path(path)
         if not os.path.isfile(path):
-            self.set_status(f"File not found: {path}")
+            self.set_status(f"File not found: {path}", "warning")
             if not quiet:
                 QMessageBox.warning(self, APP_NAME, f"This file does not exist:\n\n{path}")
             return
@@ -1854,7 +2441,7 @@ class MainWindow(QMainWindow):
         self.loaded_path, self.loaded_text = path, content
         self.loaded_mtime = os.path.getmtime(path)
         self.path_edit.setText(path)
-        self.file_label.setText(f"📄 {os.path.basename(path)}")
+        self._set_source("file", os.path.basename(path))
         self.qs.setValue("last_path", path)
         self._add_recent(path)
         self.set_status(f"Loaded {os.path.basename(path)}.")
@@ -1862,17 +2449,18 @@ class MainWindow(QMainWindow):
     def clear_text(self):
         self.editor.clear()
         self.loaded_path = self.loaded_text = self.loaded_mtime = None
-        self.file_label.setText("")
+        self._set_source(None, "")
+        self._refresh_start()
 
     def on_text_changed(self):
         if self.runner.running:
             return
         if self.job is not None:
             self.clear_job()
-            self.set_status("The code changed, so the next Start begins from the start.")
+            self.set_status("The code changed, so the next Start sends it from the beginning.", "warning")
         if (self.loaded_text is not None and self.loaded_path
                 and self.editor.toPlainText() != self.loaded_text):
-            self.file_label.setText(f"📄 {os.path.basename(self.loaded_path)} (edited here)")
+            self._set_source("file", f"{os.path.basename(self.loaded_path)} (edited here)")
         self.update_stats()
 
     def _refresh_from_disk(self):
@@ -1891,10 +2479,20 @@ class MainWindow(QMainWindow):
     # ---- running -----------------------------------------------------------
     def clear_job(self):
         self.job = None
-        self.start_btn.setText("▶  Start")
+        self.start_btn.setText("Start")
         self.over_btn.setEnabled(False)
         self.test_btn.setEnabled(True)
         self.progress.setValue(0)
+        self._refresh_start()
+
+    def _set_source(self, kind, text):
+        """Shows where the code came from: a file, a snippet, or nothing."""
+        self._source_kind = kind
+        self.file_label.setText(text)
+        self.file_icon.setVisible(bool(kind))
+        if kind:
+            name = "file-text" if kind == "file" else "bookmark"
+            self.file_icon.setPixmap(svg_icon_pixmap(name, self.theme.tokens["muted"], 16))
 
     def _prepare(self, test=False):
         """Checks and builds (or reuses) the job. Returns False if it can't start."""
@@ -1917,7 +2515,7 @@ class MainWindow(QMainWindow):
             reloaded = self._refresh_from_disk()
             job = self.build_job(s)
             if job.total == 0:
-                self.set_status("There is no code to send.")
+                self.set_status("There is no code to send.", "warning")
                 return False
             if job.mode == "type":
                 odd = non_ascii_chars("".join(job.blocks))
@@ -1951,7 +2549,7 @@ class MainWindow(QMainWindow):
         self.set_running(True)
         self.countdown_left = self._settings_for_run["countdown_s"]
         note = "Loaded the newest version of the file. " if self._reloaded else ""
-        self.set_status(note + "Click inside the remote window, where the code should go…")
+        self.set_status(note + "Click inside the remote window, where the code should go…", "busy")
         self._tick()
         self.count_timer.start(1000)
 
@@ -1974,25 +2572,25 @@ class MainWindow(QMainWindow):
             self.set_running(False)
             self._restore_start_label()
             self.set_status("Not started: Remote Typer was still the active window. Press Start, "
-                            "then click in the remote window before the countdown ends.")
+                            "then click in the remote window before the countdown ends.", "warning")
             return
         if self.job.mode == "type" and self.b.caps_lock_on():
             self.set_running(False)
             self._restore_start_label()
-            self.set_status("Not started: Caps Lock is on.")
+            self.set_status("Not started: Caps Lock is on.", "warning")
             return
         self.b.set_target(key)
         verb = "Pasting" if self.job.mode == "paste" else "Typing"
         where = " from where it stopped" if self.job.done else ""
         self.start_btn.setText(f"{verb}…")
-        self.set_status(f"{verb} {self.job.label}{where} into {name or 'the active window'}.")
+        self.set_status(f"{verb} {self.job.label}{where} into {name or 'the active window'}.", "busy")
         self.runner.start(self.job, key)
 
     def _restore_start_label(self):
         if self.job and not self.job.test and self.job.done:
-            self.start_btn.setText("▶  Next block" if self._at_block_start() else "▶  Resume")
+            self.start_btn.setText("Next block" if self._at_block_start() else "Resume")
         else:
-            self.start_btn.setText("▶  Start")
+            self.start_btn.setText("Start")
             if self.job and self.job.test:
                 self.clear_job()
 
@@ -2014,14 +2612,14 @@ class MainWindow(QMainWindow):
     def start_over(self):
         self.clear_job()
         self.update_stats()
-        self.set_status("Reset. The next Start begins from the start.")
+        self.set_status("Reset. The next Start sends the code from the beginning.")
 
     def on_progress(self, done, total):
         self.progress.setMaximum(max(1, total))
         self.progress.setValue(done)
         if self.job and self.job.mode == "paste":
             blk = f"block {self.job.bi + 1} of {self.job.nblocks}, " if self.job.split else ""
-            self.set_status(f"Pasting… {blk}chunk {done} of {total}")
+            self.set_status(f"Pasting… {blk}chunk {done} of {total}", "busy")
 
     def on_done(self, kind, msg):
         job = self.job
@@ -2029,27 +2627,27 @@ class MainWindow(QMainWindow):
         hk = f" (or {SHORTCUT_LABEL.split(' ')[0]})" if self._hotkey_on else ""
         if job.test:
             if kind == "done":
-                self.set_status("✅  Test line sent. Compare it with the line in the Extras tab.")
+                self.set_status("Test line sent. Compare it with the line in the Shortcut and test tab.", "success")
             else:
-                self.set_status(f"⏸  {msg} The test line was not finished.")
+                self.set_status(f"{msg} The test line was not finished.", "paused")
             self.clear_job()
             self.progress.setValue(0)
         elif kind == "done":
             unit = "chunks pasted" if job.mode == "paste" else "keys typed"
             blocks = f" in {job.nblocks} blocks" if job.split else ""
-            self.set_status(f"✅  {msg} {job.total:,} {unit}{blocks}.")
+            self.set_status(f"{msg} {job.total:,} {unit}{blocks}.", "success")
             self.clear_job()
             self.progress.setMaximum(1)
             self.progress.setValue(1)
         elif kind == "block":
-            self.set_status(f"✅  {msg} Press Next block{hk} to send block "
-                            f"{job.bi + 1}.")
-            self.start_btn.setText("▶  Next block")
+            self.set_status(f"{msg} Press Next block{hk} to send block "
+                            f"{job.bi + 1}.", "success")
+            self.start_btn.setText("Next block")
             self.over_btn.setEnabled(True)
         else:
-            icon = "⚠️" if kind == "error" else "⏸"
-            self.set_status(f"{icon}  {msg} Stopped {job.where()}. Press Resume{hk} to continue.")
-            self.start_btn.setText("▶  Resume")
+            self.set_status(f"{msg} Stopped {job.where()}. Press Resume{hk} to continue.",
+                            "error" if kind == "error" else "paused")
+            self.start_btn.setText("Resume")
             self.over_btn.setEnabled(True)
             if kind == "error":
                 QMessageBox.warning(self, APP_NAME, msg)
@@ -2071,7 +2669,7 @@ class MainWindow(QMainWindow):
                 self.hotkey_cb.blockSignals(False)
                 why = ("macOS keyboard access is needed first." if IS_MAC
                        else "Another program may already use Ctrl+Alt+P.")
-                self.set_status(f"Could not turn on the shortcut. {why}")
+                self.set_status(f"Could not turn on the shortcut. {why}", "warning")
             else:
                 self.set_status(f"Shortcut on: click in the remote window, then press {SHORTCUT_LABEL}.")
         else:
@@ -2092,7 +2690,7 @@ class MainWindow(QMainWindow):
             return
         self.set_running(True)
         self.start_btn.setText("Starting…")
-        self.set_status("Release the shortcut keys…")
+        self.set_status("Release the shortcut keys…", "busy")
         self._wait_started = time.monotonic()
         self.wait_timer.start(50)
 
@@ -2185,6 +2783,9 @@ def run_selftest(app, win, out_path):
 
     def step_clipboard():
         log(f"window opened on {sys.platform}; keyboard access = {b.trusted(False)}")
+        t = win.theme.tokens
+        log(f"look: {t['scheme']} (appearance setting: {win.theme.mode}); "
+            f"system accent = {win.theme.accent}; accent used = {t['accent']}")
         try:
             old = b.get_clipboard()
             ok = b.set_clipboard("remote-typer ✓ 123") and b.get_clipboard() == "remote-typer ✓ 123"
@@ -2245,10 +2846,10 @@ def main(backend=None):
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(ORG)
+    accent = system_accent(app)  # read before Fusion replaces the system palette
     app.setStyle("Fusion")
-    arrows = arrow_images()
-    app.setStyleSheet(STYLE.replace("@UP@", arrows["up"]).replace("@DOWN@", arrows["down"]))
-    win = MainWindow(backend or make_backend())
+    theme = ThemeManager(app, accent)
+    win = MainWindow(backend or make_backend(), theme)
     win.show()
     selftest = os.environ.get("REMOTE_TYPER_SELFTEST")
     if selftest:
