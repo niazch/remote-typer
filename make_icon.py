@@ -1,47 +1,49 @@
-"""Draws the Remote Typer app icon (icon.png, 1024x1024). Needs Pillow."""
-from PIL import Image, ImageDraw, ImageFilter
+"""Draws the Remote Typer app icon (icon.png, 1024x1024). Needs Pillow.
+
+A flat design that matches the logo inside the app: one solid blue rounded square
+with a white keyboard (the Lucide "keyboard" icon, ISC License, redrawn here).
+"""
+from PIL import Image, ImageDraw
 
 S = 1024
-img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+SS = 4                      # draw 4x larger, then scale down for smooth edges
+BLUE = (47, 91, 211, 255)   # #2F5BD3, the app's fallback accent colour
+WHITE = (255, 255, 255, 255)
 
-# rounded-square background with an indigo -> violet diagonal gradient
-grad = Image.new("RGBA", (S, S))
-gp = grad.load()
-c1, c2 = (79, 70, 229), (147, 51, 234)
-for y in range(S):
-    for x in range(S):
-        t = (x + y) / (2 * (S - 1))
-        gp[x, y] = tuple(int(c1[i] + (c2[i] - c1[i]) * t) for i in range(3)) + (255,)
-mask = Image.new("L", (S, S), 0)
-ImageDraw.Draw(mask).rounded_rectangle((90, 90, S - 90, S - 90), radius=190, fill=255)
-img.paste(grad, (0, 0), mask)
+big = Image.new("RGBA", (S * SS, S * SS), (0, 0, 0, 0))
+d = ImageDraw.Draw(big)
 
-# soft shadow under the keyboard
-shadow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-ImageDraw.Draw(shadow).rounded_rectangle((206, 430, 818, 740), radius=60, fill=(20, 10, 60, 110))
-img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(24)))
 
-# keyboard body
-d = ImageDraw.Draw(img)
-d.rounded_rectangle((196, 410, 828, 720), radius=56, fill=(255, 255, 255, 245))
+def r(v):
+    return int(round(v * SS))
 
-# key caps: three centred rows plus a space bar
-key, gap = 44, 10
-y = 450
-for n in (10, 9, 8):
-    x0 = 512 - (n * key + (n - 1) * gap) // 2
-    for i in range(n):
-        x = x0 + i * (key + gap)
-        d.rounded_rectangle((x, y, x + key, y + key), radius=11, fill=(99, 102, 241, 255))
-    y += key + gap
-d.rounded_rectangle((372, y, 652, y + key), radius=11, fill=(124, 58, 237, 255))
 
-# clipboard tab at the top (the "paste" half of the app)
-d.rounded_rectangle((392, 200, 632, 360), radius=36, fill=(255, 255, 255, 235))
-d.rounded_rectangle((452, 168, 572, 232), radius=24, fill=(196, 181, 253, 255))
-for i, w in enumerate((150, 110)):
-    yy = 262 + i * 42
-    d.rounded_rectangle((437, yy, 437 + w, yy + 18), radius=9, fill=(129, 140, 248, 255))
+# background: the macOS icon grid leaves about 100 px around an 824 px rounded square
+d.rounded_rectangle((r(100), r(100), r(924), r(924)), radius=r(185), fill=BLUE)
 
-img.save("icon.png")
+# keyboard glyph on a 24-unit grid, like the Lucide icon used in the app
+u = 560 / 24                 # size of one grid unit in pixels
+ox = oy = 512 - 12 * u       # top-left of the 24x24 grid, centred
+stroke = 2 * u
+
+
+def p(x, y):
+    return ox + x * u, oy + y * u
+
+
+x0, y0 = p(2, 4)
+x1, y1 = p(22, 20)
+half = stroke / 2
+d.rounded_rectangle((r(x0 - half), r(y0 - half), r(x1 + half), r(y1 + half)),
+                    radius=r(2 * u + half), fill=WHITE)
+d.rounded_rectangle((r(x0 + half), r(y0 + half), r(x1 - half), r(y1 - half)),
+                    radius=r(max(1.0, 2 * u - half)), fill=BLUE)
+for kx, ky in ((6, 8), (10, 8), (14, 8), (18, 8), (8, 12), (12, 12), (16, 12)):
+    cx, cy = p(kx, ky)
+    d.ellipse((r(cx - half), r(cy - half), r(cx + half), r(cy + half)), fill=WHITE)
+sx0, sy = p(7, 16)
+sx1, _ = p(17, 16)
+d.rounded_rectangle((r(sx0 - half), r(sy - half), r(sx1 + half), r(sy + half)), radius=r(half), fill=WHITE)
+
+big.resize((S, S), Image.LANCZOS).save("icon.png")
 print("wrote icon.png")
