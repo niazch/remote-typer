@@ -99,8 +99,10 @@ targets help people with limited motor control.
 Stop anytime: press Esc, or move the pointer…              Version
 ```
 
-Below 900 px wide, the Method and Options panels stack. The page scrolls vertically on small
-screens; it never scrolls sideways.
+The window opens wide and tall enough to show everything when the screen allows it (this depends
+on the system font size: about 1020 × 860 on macOS, 1070 × 930 on Windows). When the Method and
+Options panels would not fit next to each other, they stack. On small screens the page scrolls;
+nothing is ever cut off.
 
 ## Accessibility rules
 
