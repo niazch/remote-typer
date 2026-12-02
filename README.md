@@ -7,6 +7,7 @@ and typing by hand is not practical. One app for **Windows** and **Mac (Apple si
 | Windows | Mac |
 |---|---|
 | ![Remote Typer on Windows](docs/screenshot-windows.png) | ![Remote Typer on Mac](docs/screenshot-mac.png) |
+| ![Remote Typer on Windows, dark appearance](docs/screenshot-windows-dark.png) | ![Remote Typer on Mac, dark appearance](docs/screenshot-mac-dark.png) |
 
 ## Intended use
 
