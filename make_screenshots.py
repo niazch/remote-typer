@@ -1,4 +1,4 @@
-"""Takes a screenshot of the Remote Typer window for the README.
+"""Takes screenshots of the Remote Typer window (light and dark) for the README.
 
 python make_screenshots.py docs/screenshot-windows.png
 
@@ -11,7 +11,7 @@ import tempfile
 # Keep the screenshot independent of any saved settings on this computer.
 os.environ.setdefault("XDG_CONFIG_HOME", tempfile.mkdtemp())
 
-from PySide6.QtCore import QSettings, QTimer
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtWidgets import QApplication
 
 QSettings.setDefaultFormat(QSettings.IniFormat)
@@ -53,30 +53,42 @@ class StandIn:
 
 
 def main(out_path):
+    """Saves a light screenshot at out_path and a dark one next to it (name-dark.png)."""
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(rt.APP_NAME)
+    accent = rt.system_accent(app)
     app.setStyle("Fusion")
-    arrows = rt.arrow_images()
-    app.setStyleSheet(rt.STYLE.replace("@UP@", arrows["up"]).replace("@DOWN@", arrows["down"]))
-    win = rt.MainWindow(StandIn())
+    theme = rt.ThemeManager(app, accent)
+    root, ext = os.path.splitext(out_path)
+    shots = [("light", out_path), ("dark", f"{root}-dark{ext or '.png'}")]
+    QSettings(rt.ORG, "RemoteTyper").setValue("appearance", "light")
+    win = rt.MainWindow(StandIn(), theme)
     win.editor.setPlainText(SAMPLE)
     example = r"C:\Users\me\Documents\example.sas" if rt.IS_WIN else "~/Documents/example.sas"
     win.path_edit.setText(example)
-    win.file_label.setText("📄 example.sas")
+    win.loaded_path = example
+    win._set_source("file", "example.sas")
+    win.update_stats()
     win.set_status("Load or paste your code, then press Start.")
-    win.resize(1020, 840)
+    # Render at full size whatever the size of the screen on the build machine.
+    win.setAttribute(Qt.WA_DontShowOnScreen, True)
+    win.resize(1020, 860)
     win.show()
+    results = []
 
     def shoot():
-        os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-        # Render the window's content at full size, whatever the screen size.
-        content = win.content
-        content.setMinimumSize(1020, 840)
-        content.resize(1020, 840)
-        content.layout().activate()
-        ok = content.grab().save(out_path)
-        print("saved" if ok else "FAILED to save", out_path)
-        app.exit(0 if ok else 1)
+        scheme, path = shots[len(results)]
+        theme.set_mode(scheme)
+        win.resize(1020, 860)
+        app.processEvents()
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        ok = win.grab().save(path)
+        print("saved" if ok else "FAILED to save", path, f"({scheme})")
+        results.append(ok)
+        if len(results) < len(shots):
+            QTimer.singleShot(800, shoot)
+        else:
+            app.exit(0 if all(results) else 1)
 
     QTimer.singleShot(1500, shoot)
     return app.exec()
