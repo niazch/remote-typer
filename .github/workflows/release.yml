@@ -67,7 +67,7 @@ jobs:
           PLIST="dist/Remote Typer.app/Contents/Info.plist"
           plutil -replace CFBundleShortVersionString -string "$VER" "$PLIST"
           plutil -replace CFBundleVersion -string "$VER" "$PLIST"
-          plutil -replace NSHumanReadableCopyright -string "Copyright © 2026 Niaz Chalabianloo. All rights reserved." "$PLIST"
+          plutil -replace NSHumanReadableCopyright -string "Copyright © 2026 Niaz Chalabianloo. MIT License." "$PLIST"
           codesign --force --deep --sign - "dist/Remote Typer.app"
       - name: Check that the app starts
         run: |
