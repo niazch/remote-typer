@@ -15,7 +15,13 @@ The program is not signed with a paid certificate, so Windows warns about it the
    *Accessibility*, then quit and reopen the app. After installing a new version you may
    need to switch this setting off and on again.
 
-## What's new in 2.2
+## What's new in 2.2.1
+
+- Fixed: on Mac, unticking **Keep this window on top** made the window disappear, and the Dock
+  or ⌘Tab could not bring it back. The window now stays visible when you switch this option,
+  and if it is ever hidden while the app is running, it comes back by itself.
+
+## What's in 2.2
 
 A visual redesign. Everything works as before; only the look changed.
 
