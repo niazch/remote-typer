@@ -15,7 +15,30 @@ The program is not signed with a paid certificate, so Windows warns about it the
    *Accessibility*, then quit and reopen the app. After installing a new version you may
    need to switch this setting off and on again.
 
-## What's new in 2.1.1
+## What's new in 2.2
+
+A visual redesign. Everything works as before; only the look changed.
+
+- **Light and dark appearance.** Follows the system by default; choose Match system, Light or
+  Dark from the new appearance button at the top right. The accent colour follows the one set
+  in macOS or Windows settings.
+- A cleaner, quieter look on both systems: the system font, one accent colour, simple line icons
+  instead of emoji, and no gradients. New flat app icon.
+- **Start, Stop and the status are always visible** at the bottom of the window. While sending,
+  Stop becomes the prominent button. Paused, finished and error messages each have their own
+  colour and icon.
+- **Easier to read and to use with the keyboard:** stronger text contrast, a visible focus ring on
+  every control, text sizes that follow the system font size, and **Ctrl+Tab** moves out of the
+  code box (Tab still types a tab in the code).
+- **Larger click targets:** controls are at least 32 px tall, and the arrow buttons of number
+  boxes are wider.
+- The *Method* and *Options* panels stack in narrow windows instead of scrolling sideways, and
+  switching tabs or methods no longer moves the layout.
+- Smaller fixes: Start is greyed out until there is code; Reload and Clear are greyed out when
+  there is nothing to reload or clear; the speed preset shows *Standard* when the values match it;
+  the *Extras* tab is now called *Shortcut and test*.
+
+## What's in 2.1.1
 
 - The window fits smaller screens (for example 1366×768 laptops): it opens at a size that
   fits and scrolls when needed, instead of squeezing the controls.
