@@ -42,7 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 APP_NAME = "Remote Typer"
-APP_VERSION = "2.2"
+APP_VERSION = "2.2.1"
 CREATOR = "Niaz Chalabianloo"
 COPYRIGHT_YEAR = "2026"
 ORG = "RemoteTyper"
@@ -1473,6 +1473,8 @@ class MainWindow(QMainWindow):
         self._icon_slots = []
         self._status_kind = "info"
         self._source_kind = None
+        self._shown_once = False
+        self._closing = False
 
         self.theme = theme or ThemeManager.get()
         mode = self.qs.value("appearance", "system", str)
@@ -1491,6 +1493,9 @@ class MainWindow(QMainWindow):
         self.access_timer.timeout.connect(self.refresh_access)
         if IS_MAC:
             self.access_timer.start(3000)
+        self.visible_timer = QTimer(self)
+        self.visible_timer.timeout.connect(self._keep_visible)
+        self.visible_timer.start(1000)
         self.update_stats()
         last = self.qs.value("last_path", "", str)
         if last and os.path.isfile(last):
@@ -2110,11 +2115,39 @@ class MainWindow(QMainWindow):
         return "type" if self.seg_type.isChecked() else "paste"
 
     def apply_on_top(self, on):
-        self.setWindowFlag(Qt.WindowStaysOnTopHint, bool(on))
-        if self.isVisible():
-            self.show()
+        on = bool(on)
+        if not self.isVisible():
+            self._set_on_top(on)
+            return
+        # Changing this flag rebuilds the native window, which hides it. On macOS, doing that
+        # while the checkbox click is still being handled can leave the window hidden, so
+        # wait until the click is finished, then bring the window back.
+        QTimer.singleShot(0, lambda: self._set_on_top(on, restore=True))
+
+    def _set_on_top(self, on, restore=False):
+        if bool(self.windowFlags() & Qt.WindowStaysOnTopHint) != on:
+            geo = self.geometry()
+            self.setWindowFlag(Qt.WindowStaysOnTopHint, on)
+            if restore:
+                self.setGeometry(geo)
+        if restore:
+            self._bring_back()
         if self._hotkey_on and IS_WIN:
             self._install_hotkey()  # the native window may have been recreated
+
+    def _bring_back(self):
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _keep_visible(self):
+        """Safety net: closing the window quits the app, so a hidden window is never wanted."""
+        if self._shown_once and not self._closing and not self.isVisible():
+            self._bring_back()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._shown_once = True
 
     IDLE_EMPTY = "Load or paste your code, then press Start."
     IDLE_READY = "Ready. Press Start, then click in the remote window before the countdown ends."
@@ -2744,6 +2777,7 @@ class MainWindow(QMainWindow):
             self.load_file(path)
 
     def closeEvent(self, e):
+        self._closing = True
         self.runner.stop()
         self._save_settings()
         self.b.remove_hotkey()
@@ -2766,6 +2800,7 @@ def run_selftest(app, win, out_path):
     lay.addWidget(field)
     win._selftest_keep = (box, field)  # keep the test window alive until the end
     sample = "Hello, World! 123 @#$%"
+    on_top_results = []
     to_file = bool(out_path) and out_path != "1"
     finished = []
 
@@ -2848,6 +2883,21 @@ def run_selftest(app, win, out_path):
     def step_check_paste():
         got = field.text()
         log("paste into a test box: " + ("OK" if got == "PASTE-OK" else f"got {got!r}"))
+        on_top_results.append(win.on_top.isChecked())
+        win.on_top.setChecked(not win.on_top.isChecked())
+        QTimer.singleShot(400, guarded(step_check_on_top))
+
+    def step_check_on_top():
+        # checked before the safety net (every second) could hide a problem
+        on_top_results.append(win.isVisible() and not win.isMinimized())
+        win.on_top.setChecked(on_top_results[0])
+        QTimer.singleShot(400, guarded(step_check_on_top_back))
+
+    def step_check_on_top_back():
+        back = win.isVisible() and not win.isMinimized()
+        ok = on_top_results[1] and back
+        log("switching 'keep on top' off and on: " + ("OK, window stays visible" if ok
+            else f"window visible after switch = {on_top_results[1]}, after switching back = {back}"))
         log("self-test finished")
         finish()
 
