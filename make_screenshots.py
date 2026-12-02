@@ -72,14 +72,15 @@ def main(out_path):
     win.set_status("Load or paste your code, then press Start.")
     # Render at full size whatever the size of the screen on the build machine.
     win.setAttribute(Qt.WA_DontShowOnScreen, True)
-    win.resize(1020, 860)
+    size = win.default_size(fit_screen=False)  # the size the app opens at on a large screen
+    win.resize(size)
     win.show()
     results = []
 
     def shoot():
         scheme, path = shots[len(results)]
         theme.set_mode(scheme)
-        win.resize(1020, 860)
+        win.resize(size)
         app.processEvents()
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         ok = win.grab().save(path)
