@@ -30,7 +30,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: screenshot-${{ matrix.name }}
-          path: docs/screenshot-${{ matrix.name }}.png
+          path: docs/screenshot-${{ matrix.name }}*.png
 
   commit:
     needs: shoot
