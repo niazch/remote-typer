@@ -48,13 +48,14 @@ stopped; **Start over** begins again.
 
 | Where | Option | What it does |
 |---|---|---|
-| Method | Speed preset | Careful (slow connections), Standard, or Quick. Editing a value switches back to Custom. |
+| Header | Appearance | Match system (default), Light or Dark. The accent colour follows the one chosen in the system settings. |
+| Method | Speed preset | Careful (slow connections), Standard, or Quick. Values that match none of them show as Custom. |
 | Run | Shift+Enter at the end | Runs the Jupyter cell when finished. |
 | Blocks | Split the code | Into SAS steps (ending in `run;` or `quit;`) or Jupyter cells (`# %%`). |
 | Blocks | One block per Start | Sends one block, then waits for **Next block** (or the shortcut). |
 | Blocks | Shift+Enter after each block | Runs each block as it arrives (for example, one Jupyter cell each). |
-| Extras | Start with a shortcut | Ctrl+Alt+P (Windows) / ⌃⌥P (Mac): click in the remote window and press it; no countdown. Press again to pause. |
-| Extras | Send test line | Sends a line with every symbol, to check the keyboard layout and speed. |
+| Shortcut and test | Start with a shortcut | Ctrl+Alt+P (Windows) / ⌃⌥P (Mac): click in the remote window and press it; no countdown. Press again to pause. |
+| Shortcut and test | Send test line | Sends a line with every symbol, to check the keyboard layout and speed. |
 
 ## Tips and known limits
 
@@ -71,6 +72,8 @@ stopped; **Start over** begins again.
   may not reach Remote Typer. Use Start with the countdown in that case.
 - **Windows: administrator windows.** Windows does not let a normal program type into a program
   that runs as administrator. Run Remote Typer as administrator too.
+- **Keyboard only.** Every control can be reached with Tab. Inside the code box, Tab types a
+  tab character; press **Ctrl+Tab** to move on to the next control (Shift+Tab goes back).
 - **Unsigned apps.** Both programs are unsigned, so Windows SmartScreen and macOS Gatekeeper
   warn the first time (see the release notes). IT may need to approve them on managed computers.
 
@@ -89,7 +92,9 @@ publishes the Release. It can also be started by hand from the Actions tab.
 | `remote_typer_app.py` | The app (Windows and Mac) |
 | `make_icon.py` | Draws the app icon |
 | `release_tools.py` | Writes the Windows file details (version, copyright) |
-| `make_screenshots.py`, `docs/` | Screenshots for this README (the *Update screenshots* workflow) |
+| `make_screenshots.py`, `docs/` | Screenshots for this README, light and dark (the *Update screenshots* workflow) |
+| `docs/DESIGN.md` | The look of the app: colours, type, spacing and accessibility rules |
+| `THIRD_PARTY_NOTICES.md` | Licence of the icons used in the app (Lucide, ISC) |
 | `build_exe.bat` | Builds the Windows program on a local PC |
 | `VERSION`, `RELEASE_NOTES.md` | Version number and text of the release |
 | `.github/workflows/release.yml` | Builds and publishes the Release |
