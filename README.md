@@ -9,6 +9,13 @@ and typing by hand is not practical. One app for **Windows** and **Mac (Apple si
 | ![Remote Typer on Windows](docs/screenshot-windows.png) | ![Remote Typer on Mac](docs/screenshot-mac.png) |
 | ![Remote Typer on Windows, dark appearance](docs/screenshot-windows-dark.png) | ![Remote Typer on Mac, dark appearance](docs/screenshot-mac-dark.png) |
 
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.svg">
+  <img src="docs/how-it-works.svg" width="760" alt="Your code, from a file or pasted text, is loaded into Remote Typer on your computer. Remote Typer pastes it in chunks or types it key by key into the remote window (Citrix, VMware, Remote Desktop or a browser). Nothing is read back from the remote computer. Press Esc, or move the pointer to the top-left corner of the screen, to stop at any time.">
+</picture>
+
 ## Intended use
 
 Remote Typer is an accessibility aid. It does only what a person could do at the keyboard:
@@ -44,6 +51,11 @@ The release notes explain the one-time steps the first time you open the app on 
 Sending also **pauses** if another window becomes active or a modifier key
 (Ctrl, Alt, Shift, Cmd, Option, Windows) is held. **Resume** continues where it
 stopped; **Start over** begins again.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/run-states-dark.svg">
+  <img src="docs/run-states.svg" width="960" alt="Start begins a countdown; when it ends, the code is sent until it is finished. Stop during the countdown goes back to Start. Stopping or pausing while sending, or sending one block, leads to Waiting: Resume (or Next block) starts the countdown again and continues where it stopped; Start over goes back to the beginning. The optional shortcut starts sending at once, without a countdown. Sending also pauses by itself if another window becomes active or a modifier key is held down.">
+</picture>
 
 ## Options (all optional)
 
@@ -94,6 +106,7 @@ publishes the Release. It can also be started by hand from the Actions tab.
 | `make_icon.py` | Draws the app icon |
 | `release_tools.py` | Writes the Windows file details (version, copyright) |
 | `make_screenshots.py`, `docs/` | Screenshots for this README, light and dark (the *Update screenshots* workflow) |
+| `docs/make_diagrams.py` | Draws the two diagrams in this README (`docs/how-it-works*.svg`, `docs/run-states*.svg`) |
 | `docs/DESIGN.md` | The look of the app: colours, type, spacing and accessibility rules |
 | `THIRD_PARTY_NOTICES.md` | Licence of the icons used in the app (Lucide, ISC) |
 | `build_exe.bat` | Builds the Windows program on a local PC |
