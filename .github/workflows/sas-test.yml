@@ -1,0 +1,70 @@
+name: SAS typing test app
+
+# Test branch only. Builds the separate SAS typing test app for Windows and Mac when the
+# sas-typing-test branch is pushed, and checks it with its self-test. Publishes no release.
+on:
+  push:
+    branches: [sas-typing-test]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install tools
+        run: python -m pip install --upgrade pyinstaller PySide6-Essentials pillow
+      - name: Build
+        shell: bash
+        run: |
+          python make_icon.py
+          python -m PyInstaller --onefile --windowed --noconfirm --name RemoteTyperSASTest \
+            --icon icon.png sas_typing_test.py
+      - name: Self-test
+        shell: pwsh
+        run: |
+          $env:SAS_TEST_SELFTEST = "$PWD\selftest.txt"
+          $p = Start-Process "dist\RemoteTyperSASTest.exe" -PassThru
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); throw "The self-test did not finish" }
+          Get-Content selftest.txt
+          if (-not (Select-String -Path selftest.txt -Pattern "^ALL OK" -Quiet)) { throw "Self-test failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sas-test-windows
+          path: dist/RemoteTyperSASTest.exe
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install tools
+        run: |
+          python -m pip install --upgrade pyinstaller PySide6-Essentials pillow \
+            pyobjc-framework-Quartz pyobjc-framework-Cocoa pyobjc-framework-ApplicationServices
+      - name: Build
+        run: |
+          python make_icon.py
+          python -m PyInstaller --windowed --noconfirm --name "Remote Typer SAS Test" --icon icon.png \
+            --osx-bundle-identifier ca.niaz.remotetyper.sastest \
+            --hidden-import Quartz --hidden-import AppKit --hidden-import ApplicationServices \
+            sas_typing_test.py
+          codesign --force --deep --sign - "dist/Remote Typer SAS Test.app"
+      - name: Self-test
+        run: |
+          SAS_TEST_SELFTEST="$PWD/selftest.txt" "dist/Remote Typer SAS Test.app/Contents/MacOS/Remote Typer SAS Test" || true
+          cat selftest.txt
+          grep -q "^ALL OK" selftest.txt
+      - name: Zip app
+        run: ditto -c -k --keepParent "dist/Remote Typer SAS Test.app" "RemoteTyperSASTest-mac.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sas-test-mac
+          path: RemoteTyperSASTest-mac.zip
