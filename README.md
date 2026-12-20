@@ -69,15 +69,26 @@ stopped; **Start over** begins again.
 | Blocks | Shift+Enter after each block | Runs each block as it arrives (for example, one Jupyter cell each). |
 | Shortcut and test | Start with a shortcut | Ctrl+Alt+P (Windows) / ⌃⌥P (Mac): click in the remote window and press it; no countdown. Press again to pause. |
 | Shortcut and test | Send test line | Sends a line with every symbol, to check the keyboard layout and speed. |
+| Exact typing | Fix editor auto-indent | For *Type key by key* into a code editor that indents new lines by itself (JupyterLab, VS Code, RStudio). Presses Shift+Home after each Enter, so your own indentation replaces the editor's. For Windows and Linux remote desktops; not for a terminal or a Mac app. |
+| Exact typing | Delete everything after the cursor at the end | Presses Ctrl+Shift+End, then Delete. Removes closing brackets that the editor added by itself. Use it only in an empty file or at the end of a file. |
+| Exact typing | Type into a file in a Linux terminal | Types `cat > file`, your code, and `sha256sum file` at the shell prompt. A terminal does not change what is typed, so the file is an exact copy. Compare the SHA-256 in the terminal with the one shown in the app. An existing file with that name is replaced. |
+
+The *Exact typing* options are off unless you turn them on.
 
 ## Tips and known limits
 
 - **Test first** in a plain text editor on the remote machine.
 - **Typing speed.** If characters go missing, increase *Delay between keys* (try 30–50 ms)
   or choose the *Careful* preset.
-- **Editor auto-features.** Auto-complete, auto-closing brackets and auto-indent in the
-  remote editor can change typed code. Turn them off while typing, if the editor allows it.
-  Pasting is not affected.
+- **Editor auto-features.** Auto-indent, auto-closing brackets and auto-complete in the
+  remote editor can change typed code. Pasting is not affected. For typing there are three ways:
+  turn these features off in the editor; use the *Exact typing* options; or type into something
+  that changes nothing, such as a terminal (*Type into a file*) or, on Windows, Notepad (save the
+  file, then run it, for example with `%include` in SAS). Always compare the first lines with
+  your source.
+- **Remove indentation and Python.** Without its indentation, Python code can run without an
+  error and still do something different. The app warns when it sees Python. Prefer
+  *Fix editor auto-indent* for Python.
 - **Keyboard layout.** When typing, the local and remote layouts should match (for example
   both "US"); otherwise symbols such as `"`, `@`, `\` may come out wrong. Use *Send test line* to check.
 - **Caps Lock** must be off for typing; the app checks this.
