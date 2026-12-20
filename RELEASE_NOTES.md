@@ -15,7 +15,27 @@ The program is not signed with a paid certificate, so Windows warns about it the
    *Accessibility*, then quit and reopen the app. After installing a new version you may
    need to switch this setting off and on again.
 
-## What's new in 2.2.1
+## What's new in 2.3
+
+Help for **Type key by key** in code editors, which often change typed code (extra indentation,
+extra closing brackets). Everything new is optional and off by default, in the new
+**Exact typing** tab. If you do not turn an option on, the app types exactly as before.
+
+- **Fix editor auto-indent.** After each Enter the app presses Shift+Home, so your own indentation
+  replaces the indentation that the editor added. For editors on Windows and Linux remote
+  desktops (for example JupyterLab, VS Code, RStudio). Do not use it in a terminal or when typing
+  into a Mac app.
+- **At the end, delete everything after the cursor.** Removes closing brackets that the editor
+  added by itself (Ctrl+Shift+End, then Delete). Use it only in an empty file or at the end of a file.
+- **Type into a file in a Linux terminal.** The app types `cat > file`, your code, and
+  `sha256sum file`. A terminal does not change what is typed, so the file is an exact copy, and
+  the SHA-256 shown in the terminal must be the same as the one shown in the app.
+- **Warning for Python** when *Remove indentation* is on: without its indentation, Python code
+  can run without an error and still do something different.
+- Fixed: after a pause in the short moment between the last key of a block and its Shift+Enter,
+  Resume showed an error.
+
+## What's in 2.2.1
 
 - Fixed: on Mac, unticking **Keep this window on top** made the window disappear, and the Dock
   or ⌘Tab could not bring it back. The window now stays visible when you switch this option,
