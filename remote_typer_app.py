@@ -12,6 +12,8 @@ Microsoft Remote Desktop, a browser...) on Windows and macOS, in one of two ways
 
 Optional extras: start with a keyboard shortcut, send SAS steps or Jupyter cells
 one block at a time, a test line, snippets, recent files and speed presets.
+For typing into code editors (all off by default): undo the editor's automatic
+indentation, remove brackets it added, or type the code into a file in a terminal.
 
 Stop at any time: press Esc, or move the pointer to the top-left corner of the
 screen. It also pauses if you switch to another window or hold a modifier key.
@@ -20,6 +22,7 @@ On macOS the app must be allowed to control the keyboard:
 System Settings > Privacy & Security > Accessibility.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -31,7 +34,7 @@ from ctypes import wintypes
 from PySide6.QtCore import QByteArray, QObject, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QActionGroup, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication, QIcon,
-    QPainter, QPalette, QPixmap,
+    QPainter, QPalette, QPixmap, QTextCursor,
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -42,7 +45,7 @@ from PySide6.QtWidgets import (
 )
 
 APP_NAME = "Remote Typer"
-APP_VERSION = "2.2.1"
+APP_VERSION = "2.3"
 CREATOR = "Niaz Chalabianloo"
 COPYRIGHT_YEAR = "2026"
 ORG = "RemoteTyper"
@@ -140,6 +143,49 @@ def make_chunks(text, lines_per_chunk, eol):
     return [eol.join(lines[i:i + n]) + eol for i in range(0, len(lines), n)]
 
 
+# A Python line that opens a block: "def f():", "if x:", "for a in b:  # note" ...
+PY_BLOCK = re.compile(
+    r"^\s*(def|class|if|elif|else|for|while|try|except|finally|with|async)\b.*:\s*(#.*)?$")
+
+
+def looks_like_python(text, path=None):
+    """True for a .py file, or for code where a line ending in ':' is followed by a deeper line."""
+    if path and path.lower().endswith((".py", ".pyw")):
+        return True
+    lines = text.split("\n")
+    for i, line in enumerate(lines[:-1]):
+        if PY_BLOCK.match(line):
+            nxt = next((l for l in lines[i + 1:] if l.strip()), "")
+            if len(nxt) - len(nxt.lstrip(" \t")) > len(line) - len(line.lstrip(" \t")):
+                return True
+    return False
+
+
+def shell_quote(name):
+    """A file name as it must be typed at a Linux shell prompt."""
+    if name.startswith("-"):
+        name = "./" + name
+    if re.fullmatch(r"[A-Za-z0-9_./~+-]+", name):
+        return name
+    return "'" + name.replace("'", "'\\''") + "'"
+
+
+def wrap_for_file(text, name):
+    """For "Type into a file": returns (what to type at a Linux shell prompt, SHA-256 of the file).
+
+    The typed text is   cat > NAME <<'EOF'   then the code, EOF, and   sha256sum NAME.
+    Between <<'EOF' and EOF the shell changes nothing, so the file is an exact copy."""
+    body = text[:-1] if text.endswith("\n") else text
+    lines = set(body.split("\n"))
+    mark, n = "EOF", 0
+    while mark in lines:
+        n += 1
+        mark = f"EOF_{n}"
+    q = shell_quote(name)
+    typed = f"cat > {q} <<'{mark}'\n{body}\n{mark}\nsha256sum {q}\n"
+    return typed, hashlib.sha256((body + "\n").encode("utf-8")).hexdigest()
+
+
 def non_ascii_chars(text):
     return sorted({c for c in text if c not in "\n\t" and not (32 <= ord(c) < 127)})
 
@@ -184,8 +230,10 @@ def read_code_file(path):
 
 KC_RETURN, KC_TAB, KC_SPACE, KC_ESC = 36, 48, 49, 53
 KC_COMMAND, KC_SHIFT, KC_V, KC_P = 55, 56, 9, 35
+KC_CONTROL, KC_HOME, KC_END, KC_FORWARD_DELETE, KC_BACKSPACE = 59, 115, 119, 117, 51
 FLAG_CAPS, FLAG_SHIFT, FLAG_CONTROL = 0x10000, 0x20000, 0x40000
 FLAG_OPTION, FLAG_COMMAND = 0x80000, 0x100000
+FLAG_FN = 0x800000  # set on Home, End and Delete, as a real keyboard does
 
 # Virtual key codes of the US (ANSI) keyboard. The remote computer turns them
 # into characters with ITS keyboard layout, so both sides should use "US".
@@ -247,15 +295,15 @@ class MacBackend:
         Q.CGEventPost(Q.kCGHIDEventTap, ev)
         self.last_injection = time.monotonic()
 
-    def tap(self, keycode, mods=(), hold=0.005):
+    def tap(self, keycode, mods=(), hold=0.005, extra=0):
         flags = 0
         for mk, mf in mods:
             flags |= mf
             self._key(mk, True, flags)
             time.sleep(hold)
-        self._key(keycode, True, flags)
+        self._key(keycode, True, flags | extra)
         time.sleep(hold)
-        self._key(keycode, False, flags)
+        self._key(keycode, False, flags | extra)
         for mk, mf in reversed(mods):
             time.sleep(hold)
             flags &= ~mf
@@ -291,6 +339,26 @@ class MacBackend:
 
     def shift_enter(self):
         self.tap(KC_RETURN, [(KC_SHIFT, FLAG_SHIFT)], hold=0.03)
+
+    def select_line_start(self, hold):
+        """Shift+Home. On Windows and Linux it selects from the cursor to the start of the line."""
+        self.tap(KC_HOME, [(KC_SHIFT, FLAG_SHIFT)], max(hold, 0.01), FLAG_FN)
+
+    def clear_line_start(self, hold):
+        """Shift+Home, Space, Backspace: empties the line up to the cursor, also when it is empty."""
+        hold = max(hold, 0.01)
+        self.select_line_start(hold)
+        time.sleep(0.03)
+        self.tap(KC_SPACE, hold=hold)
+        time.sleep(0.03)
+        self.tap(KC_BACKSPACE, hold=hold)
+
+    def delete_to_end(self, hold):
+        """Ctrl+Shift+End, then Delete: on Windows and Linux it removes everything after the cursor."""
+        hold = max(hold, 0.01)
+        self.tap(KC_END, [(KC_CONTROL, FLAG_CONTROL), (KC_SHIFT, FLAG_SHIFT)], hold, FLAG_FN)
+        time.sleep(0.05)
+        self.tap(KC_FORWARD_DELETE, hold=hold, extra=FLAG_FN)
 
     def release_modifiers(self):
         pass
@@ -388,9 +456,12 @@ class MacBackend:
 
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, KEYEVENTF_SCANCODE = 0x0002, 0x0004, 0x0008
+KEYEVENTF_EXTENDEDKEY = 0x0001
 VK_SHIFT, VK_CONTROL, VK_MENU, VK_CAPITAL, VK_ESCAPE = 0x10, 0x11, 0x12, 0x14, 0x1B
 VK_LWIN, VK_RWIN = 0x5B, 0x5C
 SC_ENTER, SC_TAB, SC_LSHIFT, SC_LCTRL, SC_LALT = 0x1C, 0x0F, 0x2A, 0x1D, 0x38
+SC_HOME, SC_END, SC_DELETE = 0x47, 0x4F, 0x53  # the separate keys: sent as "extended" keys
+SC_SPACE, SC_BACKSPACE = 0x39, 0x0E
 MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x0001, 0x0002, 0x4000
 WM_HOTKEY = 0x0312
 HOTKEY_ID = 0xB001
@@ -511,16 +582,17 @@ class WinBackend:
                 "administrator, Remote Typer must also run as administrator.")
         self.last_injection = time.monotonic()
 
-    def _scan(self, sc, up=False):
-        self._send(self._ki(sc, KEYEVENTF_SCANCODE | (KEYEVENTF_KEYUP if up else 0)))
+    def _scan(self, sc, up=False, ext=False):
+        self._send(self._ki(sc, KEYEVENTF_SCANCODE | (KEYEVENTF_KEYUP if up else 0)
+                            | (KEYEVENTF_EXTENDEDKEY if ext else 0)))
 
-    def tap_scan(self, sc, mods=(), hold=0.005):
+    def tap_scan(self, sc, mods=(), hold=0.005, ext=False):
         for m in mods:
             self._scan(m)
             time.sleep(hold)
-        self._scan(sc)
+        self._scan(sc, ext=ext)
         time.sleep(hold)
-        self._scan(sc, up=True)
+        self._scan(sc, up=True, ext=ext)
         for m in reversed(mods):
             time.sleep(hold)
             self._scan(m, up=True)
@@ -570,6 +642,26 @@ class WinBackend:
 
     def shift_enter(self):
         self.tap_scan(SC_ENTER, [SC_LSHIFT], hold=0.03)
+
+    def select_line_start(self, hold):
+        """Shift+Home: selects from the cursor to the start of the line."""
+        self.tap_scan(SC_HOME, [SC_LSHIFT], max(hold, 0.01), ext=True)
+
+    def clear_line_start(self, hold):
+        """Shift+Home, Space, Backspace: empties the line up to the cursor, also when it is empty."""
+        hold = max(hold, 0.01)
+        self.select_line_start(hold)
+        time.sleep(0.03)
+        self.tap_scan(SC_SPACE, hold=hold)
+        time.sleep(0.03)
+        self.tap_scan(SC_BACKSPACE, hold=hold)
+
+    def delete_to_end(self, hold):
+        """Ctrl+Shift+End, then Delete: removes everything after the cursor."""
+        hold = max(hold, 0.01)
+        self.tap_scan(SC_END, [SC_LCTRL, SC_LSHIFT], hold, ext=True)
+        time.sleep(0.05)
+        self.tap_scan(SC_DELETE, hold=hold, ext=True)
 
     def release_modifiers(self):
         for sc in (SC_LSHIFT, SC_LCTRL, SC_LALT):
@@ -708,6 +800,8 @@ class Job:
         self.ui = 0       # position inside the block (chunk or character)
         self.done = 0     # units sent so far
         self.total = sum(len(b) for b in blocks)
+        self.file_sha = None   # "Type into a file": SHA-256 the file should have
+        self.file_name = None
 
     @property
     def nblocks(self):
@@ -766,6 +860,9 @@ class Runner(QObject):
             except Exception:
                 self.saved_clip = None
         self.phase = self._first_phase()
+        if not job.finished() and job.ui >= len(job.blocks[job.bi]):
+            self._block_done()  # paused after the last key of a block: only the ending is left
+            return
         self._later(0)
 
     def stop(self, msg="Stopped."):
@@ -805,6 +902,11 @@ class Runner(QObject):
             if self.phase == "type":
                 block = job.blocks[job.bi]
                 ch = block[job.ui]
+                if s.get("fix_indent") and self._at_line_start():
+                    # The editor has just indented this new line by itself. Shift+Home selects
+                    # that indentation, so the next key (the line's own first key) replaces it.
+                    self.b.select_line_start(s["hold_ms"] / 1000.0)
+                    time.sleep(min(0.2, max(0.01, s["char_delay_ms"] / 1000.0)))
                 self.b.type_char(ch, s["hold_ms"] / 1000.0)
                 job.ui += 1
                 job.done += 1
@@ -831,6 +933,13 @@ class Runner(QObject):
                     return
                 self.phase = "copy"
                 self._later(0.2 + s["chunk_pause_s"])
+            elif self.phase == "tidy_end":
+                # The block ended with Enter, and the editor indented the new, empty line.
+                self.b.clear_line_start(s["hold_ms"] / 1000.0)
+                self._block_done(tidied=True)
+            elif self.phase == "clean_end":
+                self.b.delete_to_end(s["hold_ms"] / 1000.0)
+                self._block_done(tidied=True, cleaned=True)
             elif self.phase == "block_enter":
                 self.b.shift_enter()
                 self._next_block()
@@ -840,7 +949,24 @@ class Runner(QObject):
         except Exception as exc:
             self._finish("error", f"{type(exc).__name__}: {exc}")
 
-    def _block_done(self):
+    def _at_line_start(self):
+        """True when the key about to be typed follows an Enter that this run typed."""
+        job = self.job
+        if job.ui > 0:
+            return job.blocks[job.bi][job.ui - 1] == "\n"
+        return job.bi > 0 and job.blocks[job.bi - 1].endswith("\n")
+
+    def _block_done(self, tidied=False, cleaned=False):
+        job, s = self.job, self.job.s
+        if job.mode == "type" and not tidied and s.get("fix_indent") \
+                and job.blocks[job.bi].endswith("\n"):
+            self.phase = "tidy_end"
+            self._later((s["char_delay_ms"] + s["newline_ms"]) / 1000.0)
+            return
+        if job.mode == "type" and s.get("clean_end") and not cleaned:
+            self.phase = "clean_end"
+            self._later(0.3)
+            return
         if self.job.split and self.job.s["enter_each_block"]:
             self.phase = "block_enter"
             self._later(0.6)
@@ -1217,6 +1343,8 @@ QWidget {{ font-size: {f['body']}pt; color: {t['text']}; }}
 #status[kind="busy"] {{ color: {t['accent_text']}; }}
 #status[kind="success"] {{ color: {t['success']}; }}
 #status[kind="paused"], #status[kind="warning"] {{ color: {t['warning']}; }}
+#warn {{ color: {t['warning']}; font-size: {f['small']}pt; }}
+#hash {{ font-family: monospace; font-size: {f['small']}pt; }}
 #status[kind="error"] {{ color: {t['danger']}; }}
 QToolTip {{ background: {t['surface']}; color: {t['text']}; border: 1px solid {t['line']};
             padding: 4px 6px; }}
@@ -1593,11 +1721,16 @@ class MainWindow(QMainWindow):
             w.valueChanged.connect(self.update_stats)
         for w in (self.tabs_spaces, self.strip_indent, self.smart_quotes):
             w.toggled.connect(self.update_stats)
+        for w in (self.strip_indent, self.fix_indent):
+            w.toggled.connect(self.on_exact_changed)
+        self.to_file.toggled.connect(self.on_file_target_changed)
+        self.file_name.textChanged.connect(self.on_file_target_changed)
         # Buttons and boxes take focus from the keyboard (Tab), not from a mouse click,
         # so the focus ring only appears for people who navigate with the keyboard.
         for w in window.findChildren(QAbstractButton):
             w.setFocusPolicy(Qt.TabFocus)
         self.tabs.tabBar().setFocusPolicy(Qt.TabFocus)
+        self.on_exact_changed()
         self._steady_layout()
         self.on_mode_changed()
         self.on_split_changed()
@@ -1609,6 +1742,8 @@ class MainWindow(QMainWindow):
         pages = [self.tabs.widget(i) for i in range(self.tabs.count())]
         tallest = max(p.sizeHint().height() for p in pages)
         self.tabs.setMinimumHeight(tallest + self.tabs.tabBar().sizeHint().height() + 4)
+        # wide enough for all tab titles, so that none hides behind scroll arrows
+        self.tabs.setMinimumWidth(self.tabs.tabBar().sizeHint().width() + 4)
         grids = [self.stack.widget(i).layout() for i in range(self.stack.count())]
         for col in (0, 1, 2):
             width = 0
@@ -1842,6 +1977,14 @@ class MainWindow(QMainWindow):
         if IS_WIN:
             tg.addWidget(QLabel("Keys sent as"), 2, 2)
             tg.addWidget(self.key_method, 2, 3)
+        self.strip_warn = QLabel(
+            "This looks like Python. Without its indentation, Python code can run without an "
+            "error and still do something different. Safer: \"Fix editor auto-indent\" in the "
+            "Exact typing tab.")
+        self.strip_warn.setObjectName("warn")
+        self.strip_warn.setWordWrap(True)
+        self.strip_warn.setVisible(False)
+        tg.addWidget(self.strip_warn, 3, 0, 1, 5)
         tg.setColumnStretch(4, 1)
         self.stack.addWidget(tw)
         ml.addWidget(self.stack)
@@ -1929,6 +2072,51 @@ class MainWindow(QMainWindow):
         el.addWidget(tl)
         el.addStretch()
         tabs.addTab(ext, "Shortcut and test")
+
+        # Exact typing: help for "Type key by key" in editors that change what is typed.
+        # Everything here is off unless the user turns it on.
+        self.exact_page = exa = QWidget()
+        xl = QVBoxLayout(exa)
+        xl.setContentsMargins(2, 8, 2, 0)
+        xl.setSpacing(6)
+        self.exact_note = hint("For Type key by key. All of these are off unless you turn them on.")
+        xl.addWidget(self.exact_note)
+        self.fix_indent = QCheckBox("Fix editor auto-indent (Shift+Home after each Enter)")
+        self.fix_indent.setToolTip(
+            "Code editors such as JupyterLab, VS Code and RStudio indent a new line by themselves.\n"
+            "Shift+Home selects that indentation, so your own indentation replaces it.")
+        xl.addWidget(self.fix_indent)
+        self.clean_end = QCheckBox("At the end, delete everything after the cursor")
+        self.clean_end.setToolTip(
+            "Presses Ctrl+Shift+End, then Delete. This removes closing brackets that the editor\n"
+            "added by itself. Use it only in an empty file or at the end of a file.")
+        xl.addWidget(self.clean_end)
+        xl.addWidget(hint("For editors on Windows or Linux remote desktops. Not for a terminal, "
+                          "and not when typing into a Mac app."))
+        frow = QHBoxLayout()
+        frow.setSpacing(8)
+        self.to_file = QCheckBox("Type into a file in a Linux terminal:")
+        self.to_file.setToolTip(
+            "Click in a terminal (at the shell prompt), not in an editor. Remote Typer types\n"
+            "cat > file, your code, and then sha256sum file. The terminal does not change\n"
+            "what is typed, so the file is an exact copy.")
+        self.file_name = QLineEdit()
+        self.file_name.setAccessibleName("File name in the terminal")
+        self.file_name.setPlaceholderText("code.txt")
+        self.file_name.setMaxLength(200)
+        frow.addWidget(self.to_file)
+        frow.addWidget(self.file_name, 1)
+        xl.addLayout(frow)
+        self.file_hint = hint("")
+        xl.addWidget(self.file_hint)
+        self.file_hash = QLabel("")
+        self.file_hash.setObjectName("hash")
+        self.file_hash.setAccessibleName("Expected SHA-256 of the file")
+        self.file_hash.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.file_hash.setWordWrap(True)
+        xl.addWidget(self.file_hash)
+        xl.addStretch()
+        tabs.addTab(exa, "Exact typing")
         ol.addWidget(tabs)
         return ocard
 
@@ -2043,7 +2231,8 @@ class MainWindow(QMainWindow):
     SPINS = ("chunk_lines", "clip_wait", "chunk_pause", "char_delay", "hold",
              "newline_extra", "countdown", "block_pause")
     CHECKS = ("restore_clip", "tabs_spaces", "strip_indent", "shift_enter", "smart_quotes",
-              "pause_focus", "on_top", "beep", "step_mode", "enter_each")
+              "pause_focus", "on_top", "beep", "step_mode", "enter_each",
+              "fix_indent", "clean_end", "to_file")
     COMBOS = ("eol_combo", "split_combo", "key_method")
 
     def _load_settings(self):
@@ -2066,6 +2255,7 @@ class MainWindow(QMainWindow):
                     getattr(self, name).setCurrentIndex(int(v))
                 except (TypeError, ValueError):
                     pass
+        self.file_name.setText(str(self.qs.value("file_name", "") or ""))
         mode = self.qs.value("mode")
         if mode in ("paste", "type"):
             (self.seg_type if mode == "type" else self.seg_paste).setChecked(True)
@@ -2081,12 +2271,33 @@ class MainWindow(QMainWindow):
             self.qs.setValue(name, getattr(self, name).isChecked())
         for name in self.COMBOS:
             self.qs.setValue(name, getattr(self, name).currentIndex())
+        self.qs.setValue("file_name", self.file_name.text().strip())
         self.qs.setValue("mode", self.mode())
         self.qs.setValue("hotkey", self.hotkey_cb.isChecked())
         if self.loaded_path:
             self.qs.setValue("last_path", self.loaded_path)
 
+    def target_file_name(self):
+        """File name for "Type into a file": the field, else the loaded file's name."""
+        name = self.file_name.text().strip()
+        if not name and self.loaded_path:
+            name = os.path.basename(self.loaded_path)
+        return name or "code.txt"
+
     def snapshot(self):
+        s = self._snapshot()
+        typing = s["mode"] == "type"
+        s["to_file"] = typing and self.to_file.isChecked()
+        s["file_name"] = self.target_file_name()
+        if s["to_file"]:
+            # A terminal needs spaces instead of tabs, and nothing that belongs to an editor.
+            s.update(tabs_to_spaces=True, strip_indent=False, split="none", shift_enter=False)
+        editor = typing and not s["to_file"]
+        s["fix_indent"] = editor and self.fix_indent.isChecked() and not s["strip_indent"]
+        s["clean_end"] = editor and self.clean_end.isChecked()
+        return s
+
+    def _snapshot(self):
         return {
             "mode": self.mode(),
             "chunk_lines": self.chunk_lines.value(),
@@ -2292,6 +2503,11 @@ class MainWindow(QMainWindow):
         blocks = split_blocks(text, s["split"])
         if test:
             return Job(s["mode"], [[text]] if s["mode"] == "paste" else [text], s, label, test)
+        if s["mode"] == "type" and s.get("to_file"):
+            typed, sha = wrap_for_file(prepare_for_typing(text, True, 4, False), s["file_name"])
+            job = Job("type", [typed] if text.strip() else [], s, label)
+            job.file_sha, job.file_name = sha, s["file_name"]
+            return job
         if s["mode"] == "paste":
             payload = [make_chunks(b, s["chunk_lines"], s["eol"]) for b in blocks]
         else:
@@ -2328,6 +2544,8 @@ class MainWindow(QMainWindow):
         n_lines = len(text.splitlines())
         if not text.strip():
             self.stats.setText("No code yet.")
+            self._show_file_hash(None)
+            self.strip_warn.setVisible(False)
             self._refresh_start()
             return
         left = job.total - job.done
@@ -2337,6 +2555,9 @@ class MainWindow(QMainWindow):
             unit = f"{job.nblocks - job.bi} blocks, {unit}"
         lines = f"{n_lines:,} line{'s' if n_lines != 1 else ''}, {len(text):,} characters."
         self.stats.setText(f"{lines}  {prefix}: {unit}, about {fmt_duration(self.estimate(job))}.")
+        self._show_file_hash(job)
+        self.strip_warn.setVisible(self.strip_indent.isChecked() and self.strip_indent.isEnabled()
+                                   and looks_like_python(text, self.loaded_path))
         self._refresh_start()
 
     def on_mode_changed(self, *_):
@@ -2348,9 +2569,48 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentIndex(1)
             self.mode_hint.setText("Presses one key per character, like a person typing. "
                                    "Slower. Use it when paste is blocked.")
+        self._sync_exact()
         if self.job is not None and not self.runner.running:
             self.clear_job()
         self.update_stats()
+
+    def on_exact_changed(self, *_):
+        self._sync_exact()
+        self.update_stats()
+
+    def on_file_target_changed(self, *_):
+        """Typing into a file changes what is typed, so a paused run starts again."""
+        self._sync_exact()
+        if self.job is not None and not self.runner.running:
+            self.clear_job()
+        self.update_stats()
+
+    def _sync_exact(self):
+        """Keeps the Exact typing tab consistent: which options can be used together."""
+        typing = self.mode() == "type"
+        to_file = self.to_file.isChecked()
+        self.to_file.setEnabled(typing)
+        self.file_name.setEnabled(typing and to_file)
+        for w in (self.fix_indent, self.clean_end):
+            w.setEnabled(typing and not to_file)
+        if typing and not to_file and self.strip_indent.isChecked():
+            self.fix_indent.setEnabled(False)  # one or the other: both would leave no indentation
+        self.strip_indent.setEnabled(not to_file)
+        if to_file:
+            self.file_hint.setText(
+                f"Click in the terminal, at the prompt. An existing file named "
+                f"{self.target_file_name()} is replaced. Not used here: Remove indentation, "
+                "Split, Shift+Enter. When it has finished, the terminal shows a SHA-256. "
+                "It must be the same as this one:")
+        else:
+            self.file_hint.setText("The terminal does not change what is typed, so the file is "
+                                   "an exact copy. A SHA-256 check confirms it.")
+
+    def _show_file_hash(self, job):
+        sha = job.file_sha if job is not None else None
+        # groups of 8, so that the start and the end are easy to compare by eye
+        self.file_hash.setText(" ".join(sha[i:i + 8] for i in range(0, 64, 8)) if sha else "")
+        self.file_hash.setVisible(bool(sha))
 
     def on_split_changed(self, *_):
         on = self.split_combo.currentIndex() != 0
@@ -2559,7 +2819,8 @@ class MainWindow(QMainWindow):
         self.b.set_method(self.key_method.currentData())
         reloaded = False
         if test:
-            s.update(split="none", shift_enter=False)
+            s.update(split="none", shift_enter=False, to_file=False, fix_indent=False,
+                     clean_end=False)
             job = self.build_job(s, text=TEST_LINE, label="the test line", test=True)
             self.job = job
         elif self.job is None or self.job.finished() or self.job.test:
@@ -2580,11 +2841,15 @@ class MainWindow(QMainWindow):
                         return False
             self.job = job
         else:
-            keep = ("mode", "chunk_lines", "eol", "split", "tabs_to_spaces", "strip_indent")
+            keep = ["mode", "chunk_lines", "eol", "split", "tabs_to_spaces", "strip_indent",
+                    "to_file", "file_name"]
+            if self.job.file_sha:
+                keep.append("shift_enter")  # never Shift+Enter in a terminal
             self.job.s.update({k: v for k, v in s.items() if k not in keep})
         if self.job.mode == "type" and self.b.caps_lock_on():
             QMessageBox.warning(self, APP_NAME, "Caps Lock is on. Turn it off, then press Start again.")
             return False
+        self._show_file_hash(self.job)
         self._save_settings()
         self._settings_for_run = s
         self.progress.setMaximum(max(1, self.job.total))
@@ -2686,7 +2951,11 @@ class MainWindow(QMainWindow):
         elif kind == "done":
             unit = "chunks pasted" if job.mode == "paste" else "keys typed"
             blocks = f" in {job.nblocks} blocks" if job.split else ""
-            self.set_status(f"{msg} {job.total:,} {unit}{blocks}.", "success")
+            check = ""
+            if job.file_sha:
+                check = (f" Now compare the SHA-256 in the terminal with the one in the Exact "
+                         f"typing tab (it starts with {job.file_sha[:8]}).")
+            self.set_status(f"{msg} {job.total:,} {unit}{blocks}.{check}", "success")
             self.clear_job()
             self.progress.setMaximum(1)
             self.progress.setValue(1)
@@ -2798,7 +3067,9 @@ def run_selftest(app, win, out_path):
     lay = QVBoxLayout(box)
     field = QLineEdit()
     lay.addWidget(field)
-    win._selftest_keep = (box, field)  # keep the test window alive until the end
+    area = QPlainTextEdit()  # several lines, for the keys of "Fix editor auto-indent"
+    lay.addWidget(area)
+    win._selftest_keep = (box, field, area)  # keep the test window alive until the end
     sample = "Hello, World! 123 @#$%"
     on_top_results = []
     to_file = bool(out_path) and out_path != "1"
@@ -2898,6 +3169,61 @@ def run_selftest(app, win, out_path):
         ok = on_top_results[1] and back
         log("switching 'keep on top' off and on: " + ("OK, window stays visible" if ok
             else f"window visible after switch = {on_top_results[1]}, after switching back = {back}"))
+        # The keys of "Fix editor auto-indent". They are meant for Windows and Linux editors,
+        # so a Mac text box may react differently; these lines only report what happened.
+        box.raise_()
+        box.activateWindow()
+        b.activate_self()
+        area.setFocus()
+        area.setPlainText("abc\n    ")
+        area.moveCursor(QTextCursor.End)
+        QTimer.singleShot(800, guarded(step_shift_home))
+
+    def step_shift_home():
+        try:
+            b.select_line_start(0.01)
+        except Exception as exc:
+            log(f"Shift+Home error: {exc}")
+        QTimer.singleShot(600, guarded(step_check_shift_home))
+
+    mac_note = " (Windows and Linux keys; a Mac text box may differ)" if IS_MAC else ""
+
+    def step_check_shift_home():
+        got = area.textCursor().selectedText().replace(chr(0x2029), "\n")
+        log("Shift+Home selects the indentation of the line: "
+            + ("OK" if got == "    " else f"selected {got!r}{mac_note}"))
+        area.setPlainText("abcdef\n)\n}")
+        cur = area.textCursor()
+        cur.setPosition(3)
+        area.setTextCursor(cur)
+        QTimer.singleShot(300, guarded(step_delete_to_end))
+
+    def step_delete_to_end():
+        try:
+            b.delete_to_end(0.01)
+        except Exception as exc:
+            log(f"Ctrl+Shift+End error: {exc}")
+        QTimer.singleShot(600, guarded(step_check_delete_to_end))
+
+    def step_check_delete_to_end():
+        got = area.toPlainText()
+        log("Ctrl+Shift+End, Delete removes the rest: "
+            + ("OK" if got == "abc" else f"got {got!r}{mac_note}"))
+        area.setPlainText("abc\n    ")
+        area.moveCursor(QTextCursor.End)
+        QTimer.singleShot(300, guarded(step_clear_line))
+
+    def step_clear_line():
+        try:
+            b.clear_line_start(0.01)
+        except Exception as exc:
+            log(f"Shift+Home, Space, Backspace error: {exc}")
+        QTimer.singleShot(600, guarded(step_check_clear_line))
+
+    def step_check_clear_line():
+        got = area.toPlainText()
+        log("Shift+Home, Space, Backspace empties the line: "
+            + ("OK" if got == "abc\n" else f"got {got!r}{mac_note}"))
         log("self-test finished")
         finish()
 
